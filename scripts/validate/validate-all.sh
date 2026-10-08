@@ -7,6 +7,8 @@
 #   promtool 2.54.1, amtool 0.27.0, sloth 0.11.0, yace 0.61.2, otelcol-contrib 0.111.0,
 #   loki 3.1.1, tempo 2.6.0,
 #   helm 3.16, helmfile 0.169.1, kustomize 5.x, kubeconform 0.6.x, python3 + PyYAML.
+# A missing sloth, loki, tempo or otelcol-contrib fails the run. On a local run
+# only, FBX_SKIP_MISSING_TOOLS=1 skips those steps instead (ignored when CI=true).
 # charts: renders the helmfile per environment, validates the collector, Loki and
 # Tempo configs and runs the telemetry redaction test (scripts/validate/otel_privacy_test.py,
 # with --mutants: every privacy rule must be needed by a fixture) on the rendered
@@ -28,6 +30,18 @@ K8S_VERSION="${K8S_VERSION:-1.30.0}"
 mkdir -p "${OUT}"
 step() { echo; echo "==> $*"; }
 have() { command -v "$1" >/dev/null 2>&1; }
+# need <tool> <what>: true when the tool is on PATH. A missing tool fails the run
+# unless FBX_SKIP_MISSING_TOOLS=1 is set on a local run (never honoured when
+# CI=true): then the step is skipped with a message.
+need() {
+  have "$1" && return 0
+  if [ "${FBX_SKIP_MISSING_TOOLS:-}" = "1" ] && [ "${CI:-}" != "true" ]; then
+    echo "SKIPPED (FBX_SKIP_MISSING_TOOLS=1): $1 not on PATH, $2 not run"
+    return 1
+  fi
+  echo "$1 not on PATH: $2 cannot run (install it, or set FBX_SKIP_MISSING_TOOLS=1 for a local run)" >&2
+  exit 1
+}
 
 KUBECONFORM_ARGS=(-strict -summary -kubernetes-version "${K8S_VERSION}"
   -schema-location default
@@ -40,11 +54,9 @@ rules() {
   promtool test rules prometheus/tests/*.test.yml
   step "AMP remote write keeps every event-publication alert input"
   python3 scripts/validate/amp_keep_check.py
-  if have loki; then
+  if need loki "the Loki rule test"; then
     step "Loki alerting rules on Keycloak admin-event fixtures (local Loki)"
     python3 scripts/validate/loki_rules_test.py
-  else
-    echo "loki not on PATH: skipping Loki rule test"
   fi
   step "identity Keycloak CR logs what the admin-event alert reads"
   python3 scripts/validate/keycloak_events_check.py --self-test
@@ -53,12 +65,10 @@ rules() {
   else
     echo "FBX_IDENTITY_KEYCLOAK_CR not set: Keycloak CR not checked (set it to the identity repo's deploy/kustomize/base/keycloak.yaml)"
   fi
-  if have sloth || [ -n "${SLOTH:-}" ]; then
+  if [ -n "${SLOTH:-}" ] || need sloth "the SLO regeneration drift check"; then
     step "SLO rules up to date with slo/*.yaml (sloth)"
     scripts/rules/generate.sh
     git diff --exit-code -- prometheus/rules/generated deploy/kustomize/base/prometheus-rules
-  else
-    echo "sloth not on PATH: skipping SLO regeneration drift check"
   fi
   step "alert metadata, runbooks and rendered PrometheusRule CRs"
   python3 scripts/rules/rules_tool.py check
@@ -117,7 +127,7 @@ charts() {
     grafana_rendered="${OUT}/charts-${env}/grafana"
     [ -e "${grafana_rendered}" ] || grafana_rendered="${grafana_rendered}.yaml"
     python3 scripts/validate/grafana_oauth_check.py --chart "${grafana_rendered}"
-    if have otelcol-contrib; then
+    if need otelcol-contrib "collector config validation and the telemetry redaction test"; then
       step "otelcol-contrib validate (${env})"
       python3 - "${OUT}/charts-${env}" <<'PY'
 import glob, os, sys, yaml
@@ -144,8 +154,6 @@ PY
         --agent "${OUT}/charts-${env}/otel-collector-agent.relay.yaml" \
         --gateway "${OUT}/charts-${env}/otel-gateway.relay.yaml" \
         --workdir "${OUT}/otel-privacy-${env}" --mutants
-    else
-      echo "otelcol-contrib not on PATH: skipping collector config validation and the telemetry redaction test"
     fi
     python3 - "${OUT}/charts-${env}" <<'PY'
 import glob, os, sys, yaml
@@ -159,17 +167,13 @@ for f in glob.glob(os.path.join(root, "**", "*.yaml"), recursive=True):
             if d["metadata"]["name"] == "tempo-config" and "tempo.yaml" in data:
                 open(os.path.join(root, "tempo.config"), "w").write(data["tempo.yaml"])
 PY
-    if have loki; then
+    if need loki "Loki config verification"; then
       step "loki -verify-config (${env})"
       loki -config.file="${OUT}/charts-${env}/loki.config" -target=write -verify-config
-    else
-      echo "loki not on PATH: skipping Loki config verification"
     fi
-    if have tempo; then
+    if need tempo "Tempo config verification"; then
       step "tempo -config.verify (${env})"
       tempo -config.file="${OUT}/charts-${env}/tempo.config" -config.verify=true
-    else
-      echo "tempo not on PATH: skipping Tempo config verification"
     fi
   done
 }
