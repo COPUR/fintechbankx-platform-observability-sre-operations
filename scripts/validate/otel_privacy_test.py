@@ -37,6 +37,7 @@ import itertools
 import json
 import os
 import re
+import shutil
 import signal
 import socket
 import subprocess
@@ -314,9 +315,8 @@ def mutants(agent):
 def run_mutants(agent, args, want):
     """Runs every single-rule mutant of the agent processors; returns the labels of survivors."""
     workdir = os.path.join(args.workdir, "mutants")
-    os.makedirs(workdir, exist_ok=True)
-    for f in os.listdir(workdir):
-        os.remove(os.path.join(workdir, f))
+    shutil.rmtree(workdir, ignore_errors=True)
+    os.makedirs(workdir)
     ms = mutants(agent)
     health, *mutant_ports = free_ports(len(ms) + 1)
     cfg = {"receivers": {}, "processors": {}, "exporters": {},
@@ -392,9 +392,8 @@ def main():
         print(f"{sig}: agent privacy processors {list(a) or '[]'}; gateway {list(g) or '[]'}")
     coverage = deleted_key_coverage(agent, args.fixtures, failures)
 
-    os.makedirs(args.workdir, exist_ok=True)
-    for f in os.listdir(args.workdir):
-        os.remove(os.path.join(args.workdir, f))
+    shutil.rmtree(args.workdir, ignore_errors=True)
+    os.makedirs(args.workdir)
     ports = dict(zip(("agent", "gateway", "chain", "health"), free_ports(4)))
     cfg_path = os.path.join(args.workdir, "privacy-test.yaml")
     with open(cfg_path, "w") as fh:
