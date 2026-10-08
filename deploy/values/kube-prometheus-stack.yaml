@@ -1,0 +1,282 @@
+# kube-prometheus-stack base values (chart version pinned in deploy/helmfile.yaml.gotmpl).
+# Environment specifics (cluster label, IRSA, AMP) come from the *.gotmpl overlays.
+#
+# Mesh model (observability is an Istio-injected namespace, mesh-wide STRICT mTLS):
+# - Prometheus keeps its sidecar only to obtain an Istio workload certificate
+#   (OUTPUT_CERTS) and bypasses the sidecar for outbound traffic. It scrapes
+#   meshed pods with that certificate through the "istio-mtls" scrape class,
+#   which is the Istio-documented integration and needs no PERMISSIVE policy.
+# - Inbound to Prometheus stays captured, so Grafana/Tempo/OTel reach it over mTLS.
+# - prometheus-operator, its admission jobs and kube-state-metrics run without a
+#   sidecar: the API server (outside the mesh) calls the operator webhook, Jobs
+#   never finish with a sidecar, and KSM is only scraped.
+fullnameOverride: kube-prometheus-stack
+
+crds:
+  enabled: true
+
+defaultRules:
+  create: true
+  rules:
+    # EKS manages the control plane; these targets are not scrapeable.
+    etcd: false
+    kubeControllerManager: false
+    kubeSchedulerAlerting: false
+    kubeSchedulerRecording: false
+    kubeProxy: false
+    windows: false
+
+kubeEtcd:
+  enabled: false
+kubeControllerManager:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeProxy:
+  enabled: false
+windowsMonitoring:
+  enabled: false
+
+# Grafana is a separate release (deploy/values/grafana.yaml).
+grafana:
+  enabled: false
+  forceDeployDatasources: false
+  forceDeployDashboards: false
+
+prometheusOperator:
+  podLabels:
+    sidecar.istio.io/inject: "false"
+  admissionWebhooks:
+    patch:
+      podAnnotations:
+        sidecar.istio.io/inject: "false"
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      memory: 256Mi
+
+kube-state-metrics:
+  podAnnotations:
+    sidecar.istio.io/inject: "false"
+  # Lets dashboards join kube_* series to the service id.
+  metricLabelsAllowlist:
+    - pods=[fintechbankx.io/service-id,app.kubernetes.io/name,app.kubernetes.io/part-of]
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 256Mi
+
+prometheus-node-exporter:
+  resources:
+    requests:
+      cpu: 20m
+      memory: 32Mi
+    limits:
+      memory: 64Mi
+
+prometheus:
+  serviceAccount:
+    create: true
+    name: prometheus
+  # Self-scrape goes through the istio-mtls scrape class (deploy/kustomize/base/monitors).
+  serviceMonitor:
+    selfMonitor: false
+  podDisruptionBudget:
+    enabled: true
+    minAvailable: 1
+  prometheusSpec:
+    replicas: 2
+    shards: 1
+    retention: 15d
+    retentionSize: 45GB
+    walCompression: true
+    scrapeInterval: 30s
+    evaluationInterval: 30s
+    # Tempo metrics-generator and the OTel gateway push via remote write.
+    enableRemoteWriteReceiver: true
+    # HA pair: both replicas scrape everything; AMP/queries deduplicate on __replica__.
+    replicaExternalLabelName: __replica__
+    prometheusExternalLabelNameClear: true
+    # Select every monitor and rule in every namespace; services may ship their own.
+    podMonitorSelectorNilUsesHelmValues: false
+    serviceMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    probeSelectorNilUsesHelmValues: false
+    scrapeConfigSelectorNilUsesHelmValues: false
+    podMonitorNamespaceSelector: {}
+    serviceMonitorNamespaceSelector: {}
+    ruleNamespaceSelector: {}
+    scrapeClasses:
+      - name: istio-mtls
+        tlsConfig:
+          caFile: /etc/prom-certs/root-cert.pem
+          certFile: /etc/prom-certs/cert-chain.pem
+          keyFile: /etc/prom-certs/key.pem
+          # Istio certificates carry SPIFFE URI SANs, not DNS names.
+          insecureSkipVerify: true
+    podMetadata:
+      labels:
+        sidecar.istio.io/inject: "true"
+      annotations:
+        traffic.sidecar.istio.io/includeOutboundIPRanges: ""
+        proxy.istio.io/config: |
+          proxyMetadata:
+            OUTPUT_CERTS: /etc/istio-output-certs
+        sidecar.istio.io/userVolumeMount: '[{"name": "istio-certs", "mountPath": "/etc/istio-output-certs"}]'
+    volumes:
+      - name: istio-certs
+        emptyDir:
+          medium: Memory
+    volumeMounts:
+      - name: istio-certs
+        mountPath: /etc/prom-certs/
+        readOnly: true
+    # Prometheus bypasses its sidecar outbound, so it presents the Istio
+    # certificate to Alertmanager's sidecar itself.
+    alertingEndpoints:
+      - namespace: observability
+        name: kube-prometheus-stack-alertmanager
+        port: http-web
+        scheme: https
+        apiVersion: v2
+        tlsConfig:
+          caFile: /etc/prom-certs/root-cert.pem
+          certFile: /etc/prom-certs/cert-chain.pem
+          keyFile: /etc/prom-certs/key.pem
+          insecureSkipVerify: true
+    topologySpreadConstraints:
+      - maxSkew: 1
+        topologyKey: topology.kubernetes.io/zone
+        whenUnsatisfiable: DoNotSchedule
+        labelSelector:
+          matchLabels:
+            app.kubernetes.io/name: prometheus
+            prometheus: kube-prometheus-stack-prometheus
+    podAntiAffinity: hard
+    podAntiAffinityTopologyKey: kubernetes.io/hostname
+    resources:
+      requests:
+        cpu: "1"
+        memory: 6Gi
+      limits:
+        memory: 8Gi
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          storageClassName: gp3
+          accessModes: ["ReadWriteOnce"]
+          resources:
+            requests:
+              storage: 60Gi
+    securityContext:
+      runAsNonRoot: true
+      runAsUser: 1000
+      runAsGroup: 2000
+      fsGroup: 2000
+      seccompProfile:
+        type: RuntimeDefault
+
+alertmanager:
+  podDisruptionBudget:
+    enabled: true
+    minAvailable: 2
+  serviceMonitor:
+    selfMonitor: false
+  alertmanagerSpec:
+    replicas: 3
+    retention: 120h
+    # Receiver endpoints and keys are files from the ExternalSecret
+    # "alertmanager-receivers" (deploy/kustomize/prereqs), mounted under
+    # /etc/alertmanager/secrets/alertmanager-receivers/.
+    secrets:
+      - alertmanager-receivers
+    podMetadata:
+      labels:
+        sidecar.istio.io/inject: "true"
+    topologySpreadConstraints:
+      - maxSkew: 1
+        topologyKey: topology.kubernetes.io/zone
+        whenUnsatisfiable: DoNotSchedule
+        labelSelector:
+          matchLabels:
+            app.kubernetes.io/name: alertmanager
+    podAntiAffinity: hard
+    resources:
+      requests:
+        cpu: 50m
+        memory: 128Mi
+      limits:
+        memory: 256Mi
+    storage:
+      volumeClaimTemplate:
+        spec:
+          storageClassName: gp3
+          accessModes: ["ReadWriteOnce"]
+          resources:
+            requests:
+              storage: 5Gi
+    securityContext:
+      runAsNonRoot: true
+      runAsUser: 1000
+      runAsGroup: 2000
+      fsGroup: 2000
+      seccompProfile:
+        type: RuntimeDefault
+  # Routing tree. Validate with: amtool check-config (CI extracts this block).
+  config:
+    global:
+      resolve_timeout: 5m
+    route:
+      receiver: "null"
+      group_by: [alertname, namespace, service_id, sloth_slo]
+      group_wait: 30s
+      group_interval: 5m
+      repeat_interval: 4h
+      routes:
+        - receiver: deadman
+          matchers: ['alertname = "Watchdog"']
+          group_wait: 0s
+          group_interval: 1m
+          repeat_interval: 1m
+        - receiver: "null"
+          matchers: ['alertname = "InfoInhibitor"']
+        - receiver: sre-pager
+          matchers: ['severity = "critical"']
+          repeat_interval: 30m
+          continue: true
+        - receiver: sre-tickets
+          matchers: ['severity =~ "critical|warning"']
+          repeat_interval: 12h
+    inhibit_rules:
+      # Migrated from the monolith: a critical alert silences the warning twin.
+      - source_matchers: ['severity = "critical"']
+        target_matchers: ['severity = "warning"']
+        equal: [alertname, namespace, service_id]
+      - source_matchers: ['alertname = "ServiceAllInstancesDown"']
+        target_matchers: ['alertname =~ "ServiceInstanceScrapeFailing|SLOAvailabilityBudgetBurn|SLOLatencyBudgetBurn"']
+        equal: [service_id]
+      - source_matchers: ['alertname = "InfoInhibitor"']
+        target_matchers: ['severity = "info"']
+        equal: [namespace]
+    receivers:
+      - name: "null"
+      - name: deadman
+        webhook_configs:
+          - url_file: /etc/alertmanager/secrets/alertmanager-receivers/deadman-webhook-url
+            send_resolved: false
+      - name: sre-pager
+        pagerduty_configs:
+          - routing_key_file: /etc/alertmanager/secrets/alertmanager-receivers/pagerduty-routing-key
+            severity: critical
+            send_resolved: true
+      - name: sre-tickets
+        slack_configs:
+          - api_url_file: /etc/alertmanager/secrets/alertmanager-receivers/slack-webhook-url
+            channel: "#fbx-sre-alerts"
+            send_resolved: true
+            title: '[{{ .Status | toUpper }}] {{ .CommonLabels.alertname }} {{ .CommonLabels.service_id }}'
+            text: '{{ range .Alerts }}{{ .Annotations.summary }} ({{ .Annotations.runbook_url }}){{ "\n" }}{{ end }}'

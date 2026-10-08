@@ -1,0 +1,20 @@
+# Overlay: send OTLP metrics from the gateway to Amazon Managed Prometheus with
+# SigV4 (IRSA role <cluster>-obs-otel-gateway, aps:RemoteWrite) instead of the
+# in-cluster Prometheus.
+serviceAccount:
+  create: true
+  name: otel-gateway
+  annotations:
+    eks.amazonaws.com/role-arn: arn:aws:iam::{{ .Values.awsAccountId }}:role/{{ .Values.clusterName }}-obs-otel-gateway
+config:
+  extensions:
+    sigv4auth:
+      region: {{ .Values.awsRegion }}
+      service: aps
+  exporters:
+    prometheusremotewrite:
+      endpoint: https://aps-workspaces.{{ .Values.awsRegion }}.amazonaws.com/workspaces/{{ required "amp.workspaceId is required when amp.enabled" .Values.amp.workspaceId }}/api/v1/remote_write
+      auth:
+        authenticator: sigv4auth
+  service:
+    extensions: [health_check, sigv4auth]

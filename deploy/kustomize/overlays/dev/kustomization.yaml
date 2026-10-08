@@ -1,0 +1,16 @@
+# dev: platform resources (monitors, rules, dashboards, YACE) for cluster
+# environment dev. Apply after deploy/helmfile.yaml.gotmpl -e dev.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: observability
+resources:
+  - ../../base
+patches:
+  # IRSA for YACE; the account id and cluster name are substituted by the
+  # pipeline (envsubst) from FBX_AWS_ACCOUNT_ID / FBX_EKS_CLUSTER_NAME.
+  - target: {kind: ServiceAccount, name: yace}
+    patch: |-
+      - op: add
+        path: /metadata/annotations
+        value:
+          eks.amazonaws.com/role-arn: arn:aws:iam::${FBX_AWS_ACCOUNT_ID}:role/${FBX_EKS_CLUSTER_NAME}-obs-yace

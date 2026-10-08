@@ -1,0 +1,146 @@
+#!/usr/bin/env bash
+# Local and CI validation for the observability repo. Never applies anything.
+#
+#   scripts/validate/validate-all.sh [rules|dashboards|manifests|charts|all]
+#
+# Tools (CI installs pinned versions; locally put them on PATH):
+#   promtool 2.54.1, amtool 0.27.0, sloth 0.11.0, yace 0.61.2, otelcol-contrib 0.111.0,
+#   loki 3.1.1, tempo 2.6.0,
+#   helm 3.16, helmfile 0.169.1, kustomize 5.x, kubeconform 0.6.x, python3 + PyYAML.
+# charts: renders the helmfile per environment. Set CHARTS_DIR to a directory
+# holding the unpacked charts (kube-prometheus-stack/, loki/, ...) to render
+# offline with `helm template` instead of fetching from the chart repositories.
+set -euo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+cd "${ROOT}"
+OUT="${OUT:-${ROOT}/build/validate}"
+K8S_VERSION="${K8S_VERSION:-1.30.0}"
+mkdir -p "${OUT}"
+step() { echo; echo "==> $*"; }
+have() { command -v "$1" >/dev/null 2>&1; }
+
+KUBECONFORM_ARGS=(-strict -summary -kubernetes-version "${K8S_VERSION}"
+  -schema-location default
+  -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json')
+
+rules() {
+  step "promtool check rules"
+  promtool check rules prometheus/rules/*.rules.yml prometheus/rules/generated/*.rules.yml
+  step "promtool test rules"
+  promtool test rules prometheus/tests/*.test.yml
+  if have sloth || [ -n "${SLOTH:-}" ]; then
+    step "SLO rules up to date with slo/*.yaml (sloth)"
+    scripts/rules/generate.sh
+    git diff --exit-code -- prometheus/rules/generated deploy/kustomize/base/prometheus-rules
+  else
+    echo "sloth not on PATH: skipping SLO regeneration drift check"
+  fi
+  step "alert metadata, runbooks and rendered PrometheusRule CRs"
+  python3 scripts/rules/rules_tool.py check
+  step "amtool check-config (alertmanager.config from kube-prometheus-stack values)"
+  python3 -c 'import sys,yaml; v=yaml.safe_load(open("deploy/values/kube-prometheus-stack.yaml")); yaml.safe_dump(v["alertmanager"]["config"], sys.stdout)' > "${OUT}/alertmanager.yaml"
+  amtool check-config "${OUT}/alertmanager.yaml"
+}
+
+dashboards() {
+  step "Grafana dashboard lint"
+  python3 scripts/validate/lint_dashboards.py --emit-promql "${OUT}/dashboard-queries.json"
+  step "dashboard PromQL parses"
+  promtool check rules "${OUT}/dashboard-queries.json"
+}
+
+manifests() {
+  step "YACE config"
+  yace verify-config --config.file deploy/kustomize/base/yace/config.yml
+  for env in dev staging prod; do
+    step "kustomize build + kubeconform (${env})"
+    kustomize build "deploy/kustomize/overlays/${env}/prereqs" > "${OUT}/prereqs-${env}.yaml"
+    kustomize build "deploy/kustomize/overlays/${env}" > "${OUT}/platform-${env}.yaml"
+    kubeconform "${KUBECONFORM_ARGS[@]}" "${OUT}/prereqs-${env}.yaml" "${OUT}/platform-${env}.yaml"
+  done
+}
+
+charts() {
+  export FBX_AWS_ACCOUNT_ID="${FBX_AWS_ACCOUNT_ID:-111122223333}"
+  export FBX_EKS_CLUSTER_NAME="${FBX_EKS_CLUSTER_NAME:-fbx-validate}"
+  export FBX_IDENTITY_HOST="${FBX_IDENTITY_HOST:-identity.example.invalid}"
+  export FBX_AMP_WORKSPACE_ID="${FBX_AMP_WORKSPACE_ID:-ws-validate}"
+  # Without a cluster, charts cannot discover API versions; declare the target ones.
+  HELM_CAPS=(--kube-version "${K8S_VERSION}" --api-versions policy/v1/PodDisruptionBudget
+    --api-versions autoscaling/v2/HorizontalPodAutoscaler --api-versions monitoring.coreos.com/v1)
+  declare -A chart=([kube-prometheus-stack]=kube-prometheus-stack [loki]=loki [tempo]=tempo-distributed
+    [otel-gateway]=opentelemetry-collector [otel-collector]=opentelemetry-collector [grafana]=grafana)
+  for env in dev staging prod; do
+    step "render charts (${env})"
+    rm -rf "${OUT:?}/charts-${env}"; mkdir -p "${OUT}/charts-${env}"
+    if [ -n "${CHARTS_DIR:-}" ]; then
+      helmfile -f deploy/helmfile.yaml.gotmpl -e "${env}" write-values --skip-deps \
+        --output-file-template "${OUT}/values-${env}/{{ .Release.Name }}.yaml" >/dev/null
+      for r in "${!chart[@]}"; do
+        helm template "${r}" "${CHARTS_DIR}/${chart[$r]}" -n observability "${HELM_CAPS[@]}" \
+          -f "${OUT}/values-${env}/${r}.yaml" > "${OUT}/charts-${env}/${r}.yaml"
+      done
+    else
+      helmfile -f deploy/helmfile.yaml.gotmpl -e "${env}" template --skip-tests --args "${HELM_CAPS[*]}" \
+        --output-dir "${OUT}/charts-${env}" --output-dir-template '{{ .OutputDir }}/{{ .Release.Name }}' >/dev/null
+    fi
+    step "kubeconform rendered charts (${env})"
+    find "${OUT}/charts-${env}" -name '*.yaml' -print0 | grep -zv 'relay.yaml$' | xargs -0 kubeconform "${KUBECONFORM_ARGS[@]}"
+    if have otelcol-contrib; then
+      step "otelcol-contrib validate (${env})"
+      python3 - "${OUT}/charts-${env}" <<'PY'
+import glob, os, sys, yaml
+root = sys.argv[1]
+for f in glob.glob(os.path.join(root, "**", "*.yaml"), recursive=True):
+    for d in yaml.safe_load_all(open(f)):
+        if d and d.get("kind") == "ConfigMap" and "relay" in (d.get("data") or {}) \
+                and d["metadata"]["name"].startswith("otel-"):
+            # file_storage needs its hostPath directory; point it at a scratch dir for validation.
+            scratch = os.path.join(root, "otelcol-storage")
+            os.makedirs(scratch, exist_ok=True)
+            cfg = d["data"]["relay"].replace("/var/lib/otelcol", scratch)
+            open(os.path.join(root, d["metadata"]["name"] + ".relay.yaml"), "w").write(cfg)
+PY
+      for cfg in "${OUT}/charts-${env}"/otel-*.relay.yaml; do
+        MY_POD_IP=127.0.0.1 K8S_NODE_NAME=validate K8S_CLUSTER_NAME=validate otelcol-contrib validate --config="${cfg}"
+        echo "valid: $(basename "${cfg}")"
+      done
+    else
+      echo "otelcol-contrib not on PATH: skipping collector config validation"
+    fi
+    python3 - "${OUT}/charts-${env}" <<'PY'
+import glob, os, sys, yaml
+root = sys.argv[1]
+for f in glob.glob(os.path.join(root, "**", "*.yaml"), recursive=True):
+    for d in yaml.safe_load_all(open(f)):
+        data = (d or {}).get("data") or {}
+        if d and d.get("kind") == "ConfigMap":
+            if d["metadata"]["name"] == "loki" and "config.yaml" in data:
+                open(os.path.join(root, "loki.config"), "w").write(data["config.yaml"])
+            if d["metadata"]["name"] == "tempo-config" and "tempo.yaml" in data:
+                open(os.path.join(root, "tempo.config"), "w").write(data["tempo.yaml"])
+PY
+    if have loki; then
+      step "loki -verify-config (${env})"
+      loki -config.file="${OUT}/charts-${env}/loki.config" -target=write -verify-config
+    else
+      echo "loki not on PATH: skipping Loki config verification"
+    fi
+    if have tempo; then
+      step "tempo -config.verify (${env})"
+      tempo -config.file="${OUT}/charts-${env}/tempo.config" -config.verify=true
+    else
+      echo "tempo not on PATH: skipping Tempo config verification"
+    fi
+  done
+}
+
+case "${1:-all}" in
+  rules) rules ;;
+  dashboards) dashboards ;;
+  manifests) manifests ;;
+  charts) charts ;;
+  all) rules; dashboards; manifests; charts ;;
+  *) echo "unknown target $1" >&2; exit 2 ;;
+esac
+echo; echo "validation '${1:-all}' passed"

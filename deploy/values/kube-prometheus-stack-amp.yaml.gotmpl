@@ -1,0 +1,25 @@
+# Overlay: remote_write to Amazon Managed Service for Prometheus (AMP) with
+# SigV4 signing through IRSA. Enabled per environment with amp.enabled=true.
+# The IAM role (aps:RemoteWrite on the workspace) is created by the IaC repo
+# and trusts system:serviceaccount:observability:prometheus.
+# AMP deduplicates the HA pair on the "cluster" and "__replica__" external labels.
+prometheus:
+  serviceAccount:
+    annotations:
+      eks.amazonaws.com/role-arn: arn:aws:iam::{{ .Values.awsAccountId }}:role/{{ .Values.clusterName }}-obs-prometheus
+  prometheusSpec:
+    remoteWrite:
+      - url: https://aps-workspaces.{{ .Values.awsRegion }}.amazonaws.com/workspaces/{{ required "amp.workspaceId is required when amp.enabled" .Values.amp.workspaceId }}/api/v1/remote_write
+        sigv4:
+          region: {{ .Values.awsRegion }}
+        queueConfig:
+          capacity: 10000
+          maxShards: 50
+          maxSamplesPerSend: 2000
+          batchSendDeadline: 5s
+        # Keep raw high-cardinality histograms local; AMP gets recorded series,
+        # SLO series, alerts inputs and kube/JVM basics.
+        writeRelabelConfigs:
+          - sourceLabels: [__name__]
+            regex: "(.+:.+|up|ALERTS|ALERTS_FOR_STATE|slo:.+|sloth_.+|http_server_requests_seconds_count|jvm_.+|hikaricp_.+|.*outbox_pending.*|kafka_consumer_fetch_manager_records_lag_max|kube_.+|node_.+|container_.+|aws_.+|istio_requests_total)"
+            action: keep

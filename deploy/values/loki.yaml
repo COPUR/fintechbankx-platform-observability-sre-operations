@@ -1,0 +1,101 @@
+# Loki base values: SimpleScalable (write/read/backend) on S3 via IRSA.
+# Logs arrive over OTLP from the otel-gateway (POST /otlp/v1/logs on loki-gateway).
+fullnameOverride: loki
+deploymentMode: SimpleScalable
+
+serviceAccount:
+  create: true
+  name: loki
+
+loki:
+  # Single tenant; isolation between contexts is by label, access via Grafana RBAC.
+  auth_enabled: false
+  analytics:
+    reporting_enabled: false
+  # Applied to every Loki pod, including the gateway.
+  podLabels:
+    sidecar.istio.io/inject: "true"
+  commonConfig:
+    replication_factor: 3
+  schemaConfig:
+    configs:
+      - from: "2024-01-01"
+        store: tsdb
+        object_store: s3
+        schema: v13
+        index:
+          prefix: index_
+          period: 24h
+  storage:
+    type: s3
+    # bucketNames and s3.region set per environment (loki.env.yaml.gotmpl).
+  limits_config:
+    retention_period: 720h
+    allow_structured_metadata: true
+    reject_old_samples: true
+    reject_old_samples_max_age: 168h
+    ingestion_rate_mb: 20
+    ingestion_burst_size_mb: 40
+    max_global_streams_per_user: 20000
+    otlp_config:
+      resource_attributes:
+        attributes_config:
+          - action: index_label
+            attributes:
+              - fintechbankx.service_id
+              - k8s.namespace.name
+              - k8s.cluster.name
+  compactor:
+    retention_enabled: true
+    delete_request_store: s3
+  ingester:
+    chunk_encoding: snappy
+
+write:
+  replicas: 3
+  persistence:
+    storageClass: gp3
+    size: 20Gi
+  resources:
+    requests: {cpu: 300m, memory: 1Gi}
+    limits: {memory: 2Gi}
+read:
+  replicas: 3
+  resources:
+    requests: {cpu: 200m, memory: 512Mi}
+    limits: {memory: 2Gi}
+backend:
+  replicas: 3
+  persistence:
+    storageClass: gp3
+    size: 10Gi
+  resources:
+    requests: {cpu: 100m, memory: 512Mi}
+    limits: {memory: 1Gi}
+
+gateway:
+  enabled: true
+  replicas: 2
+
+# No in-cluster object store, canary or helm tests in AWS environments.
+minio:
+  enabled: false
+lokiCanary:
+  enabled: false
+test:
+  enabled: false
+singleBinary:
+  replicas: 0
+chunksCache:
+  enabled: true
+  allocatedMemory: 2048
+resultsCache:
+  enabled: true
+  allocatedMemory: 512
+monitoring:
+  serviceMonitor:
+    enabled: false
+  selfMonitoring:
+    enabled: false
+    grafanaAgent:
+      installOperator: false

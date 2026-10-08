@@ -1,0 +1,122 @@
+# Self-monitoring of the observability stack. Every component runs with an
+# Istio sidecar (STRICT mTLS), so these use scrape class istio-mtls: Prometheus
+# presents its own workload certificate (see values/kube-prometheus-stack.yaml).
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: obs-prometheus
+  labels:
+    app.kubernetes.io/part-of: fintechbankx-observability
+spec:
+  scrapeClass: istio-mtls
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: prometheus
+  podMetricsEndpoints:
+    - port: http-web
+      path: /metrics
+      scheme: https
+      interval: 30s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: obs-alertmanager
+  labels:
+    app.kubernetes.io/part-of: fintechbankx-observability
+spec:
+  scrapeClass: istio-mtls
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: alertmanager
+  podMetricsEndpoints:
+    - port: http-web
+      path: /metrics
+      scheme: https
+      interval: 30s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: obs-grafana
+  labels:
+    app.kubernetes.io/part-of: fintechbankx-observability
+spec:
+  scrapeClass: istio-mtls
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: grafana
+  podMetricsEndpoints:
+    - port: grafana
+      path: /metrics
+      scheme: https
+      interval: 30s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: obs-loki
+  labels:
+    app.kubernetes.io/part-of: fintechbankx-observability
+spec:
+  scrapeClass: istio-mtls
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: loki
+  podMetricsEndpoints:
+    - port: http-metrics
+      path: /metrics
+      scheme: https
+      interval: 30s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: obs-tempo
+  labels:
+    app.kubernetes.io/part-of: fintechbankx-observability
+spec:
+  scrapeClass: istio-mtls
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: tempo
+  podMetricsEndpoints:
+    - port: http-metrics
+      path: /metrics
+      scheme: https
+      interval: 30s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: obs-otel-collectors
+  labels:
+    app.kubernetes.io/part-of: fintechbankx-observability
+spec:
+  scrapeClass: istio-mtls
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: opentelemetry-collector
+  podMetricsEndpoints:
+    - port: metrics
+      path: /metrics
+      scheme: https
+      interval: 30s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: obs-yace
+  labels:
+    app.kubernetes.io/part-of: fintechbankx-observability
+spec:
+  scrapeClass: istio-mtls
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: yace
+  podMetricsEndpoints:
+    - port: http
+      path: /metrics
+      scheme: https
+      interval: 30s

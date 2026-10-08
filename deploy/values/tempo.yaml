@@ -1,0 +1,97 @@
+# Tempo (distributed) base values. Object storage is S3 via IRSA in every AWS
+# environment (tempo.env.yaml.gotmpl); there is no local-disk mode for the
+# distributed chart.
+fullnameOverride: tempo
+reportingEnabled: false
+
+tempo:
+  # Applied to every Tempo component pod.
+  podLabels:
+    sidecar.istio.io/inject: "true"
+
+serviceAccount:
+  create: true
+  name: tempo
+
+traces:
+  otlp:
+    grpc:
+      enabled: true
+    http:
+      enabled: true
+
+storage:
+  trace:
+    backend: s3
+    # bucket/region/endpoint set per environment
+    s3: {}
+
+distributor:
+  replicas: 3
+  resources:
+    requests: {cpu: 200m, memory: 512Mi}
+    limits: {memory: 1Gi}
+
+ingester:
+  replicas: 3
+  persistence:
+    enabled: true
+    size: 20Gi
+    storageClass: gp3
+  resources:
+    requests: {cpu: 500m, memory: 2Gi}
+    limits: {memory: 3Gi}
+  config:
+    replication_factor: 3
+
+querier:
+  replicas: 2
+  resources:
+    requests: {cpu: 200m, memory: 512Mi}
+    limits: {memory: 2Gi}
+
+queryFrontend:
+  replicas: 2
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {memory: 1Gi}
+
+compactor:
+  replicas: 1
+  config:
+    compaction:
+      block_retention: 336h
+  resources:
+    requests: {cpu: 200m, memory: 1Gi}
+    limits: {memory: 2Gi}
+
+# Service graph and span metrics for Grafana's service map, pushed to Prometheus.
+metricsGenerator:
+  enabled: true
+  replicas: 2
+  config:
+    storage:
+      remote_write:
+        - url: http://kube-prometheus-stack-prometheus.observability.svc.cluster.local:9090/api/v1/write
+          send_exemplars: true
+    processor:
+      span_metrics:
+        dimensions: [fintechbankx.service_id, k8s.namespace.name]
+
+global_overrides:
+  per_tenant_override_config: /runtime-config/overrides.yaml
+  defaults:
+    metrics_generator:
+      processors: [service-graphs, span-metrics]
+
+memcached:
+  enabled: true
+  replicas: 2
+
+gateway:
+  enabled: false
+minio:
+  enabled: false
+metaMonitoring:
+  serviceMonitor:
+    enabled: false

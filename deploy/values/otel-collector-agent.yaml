@@ -1,0 +1,208 @@
+# OpenTelemetry Collector agent: DaemonSet, one per node.
+# Applications send OTLP to otel-collector.observability.svc.cluster.local:4317
+# (gRPC) / :4318 (HTTP); the Service uses internalTrafficPolicy Local so spans
+# stay on the node. The agent also tails container logs (/var/log/pods).
+# Traces are forwarded to the gateway with the loadbalancing exporter keyed by
+# trace id, so every span of a trace reaches the same gateway pod for tail sampling.
+fullnameOverride: otel-collector
+mode: daemonset
+
+image:
+  repository: otel/opentelemetry-collector-contrib
+  tag: "0.111.0"
+command:
+  name: otelcol-contrib
+
+presets:
+  # Adds the filelog receiver, hostPath mounts for /var/log/pods and the logs pipeline.
+  logsCollection:
+    enabled: true
+    includeCollectorLogs: false
+    storeCheckpoints: true
+  # Adds k8sattributes (pod, namespace, deployment, node) and the RBAC it needs.
+  kubernetesAttributes:
+    enabled: true
+
+service:
+  enabled: true
+  internalTrafficPolicy: Local
+
+ports:
+  otlp:
+    enabled: true
+    containerPort: 4317
+    servicePort: 4317
+    hostPort: null
+    protocol: TCP
+    appProtocol: grpc
+  otlp-http:
+    enabled: true
+    containerPort: 4318
+    servicePort: 4318
+    hostPort: null
+    protocol: TCP
+    appProtocol: http
+  jaeger-compact:
+    enabled: false
+  jaeger-thrift:
+    enabled: false
+  jaeger-grpc:
+    enabled: false
+  zipkin:
+    enabled: false
+  metrics:
+    enabled: true
+    containerPort: 8888
+    servicePort: 8888
+    protocol: TCP
+
+podLabels:
+  sidecar.istio.io/inject: "true"
+
+# extraEnvs (K8S_NODE_NAME, K8S_CLUSTER_NAME) are set in otel-collector.env.yaml.gotmpl.
+
+# Reading /var/log/pods needs root (files are 0640 root); no capabilities, no
+# privilege escalation, read-only root filesystem.
+securityContext:
+  runAsUser: 0
+  runAsGroup: 0
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: ["ALL"]
+  seccompProfile:
+    type: RuntimeDefault
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    memory: 512Mi
+
+priorityClassName: system-node-critical
+
+config:
+  receivers:
+    otlp:
+      protocols:
+        grpc:
+          endpoint: ${env:MY_POD_IP}:4317
+        http:
+          endpoint: ${env:MY_POD_IP}:4318
+    jaeger: null
+    zipkin: null
+    prometheus: null
+  processors:
+    memory_limiter:
+      check_interval: 1s
+      limit_percentage: 80
+      spike_limit_percentage: 25
+    # Behind the Istio sidecar the peer address is 127.0.0.6, so association by
+    # connection does not work. Services set k8s.pod.uid / k8s.pod.ip via
+    # OTEL_RESOURCE_ATTRIBUTES (downward API); logs carry k8s.pod.uid from the file path.
+    k8sattributes:
+      filter:
+        node_from_env_var: K8S_NODE_NAME
+      passthrough: false
+      pod_association:
+        - sources:
+            - from: resource_attribute
+              name: k8s.pod.uid
+        - sources:
+            - from: resource_attribute
+              name: k8s.pod.ip
+        - sources:
+            - from: connection
+      extract:
+        metadata:
+          - k8s.namespace.name
+          - k8s.pod.name
+          - k8s.pod.uid
+          - k8s.deployment.name
+          - k8s.node.name
+          - k8s.container.name
+        labels:
+          - tag_name: fintechbankx.service_id
+            key: fintechbankx.io/service-id
+            from: pod
+          - tag_name: fintechbankx.part_of
+            key: app.kubernetes.io/part-of
+            from: pod
+    # Monolith privacy processor, kept: identifiers never leave the node.
+    attributes/privacy:
+      actions:
+        - {key: customer.id, action: delete}
+        - {key: customer_id, action: delete}
+        - {key: account.id, action: delete}
+        - {key: account_id, action: delete}
+        - {key: iban, action: delete}
+        - {key: national_identity_number, action: delete}
+        - {key: payment.id, action: delete}
+        - {key: payment_id, action: delete}
+        - {key: http.request.header.authorization, action: delete}
+        - {key: http.request.header.dpop, action: delete}
+    # Drop probe and scrape spans before they cost anything.
+    filter/noise:
+      error_mode: ignore
+      traces:
+        span:
+          - 'IsMatch(attributes["url.path"], "^/actuator/.*")'
+          - 'IsMatch(attributes["http.target"], "^/actuator/.*")'
+    resource/cluster:
+      attributes:
+        - key: k8s.cluster.name
+          value: ${env:K8S_CLUSTER_NAME}
+          action: upsert
+    batch:
+      send_batch_size: 1024
+      timeout: 2s
+  exporters:
+    debug: null
+    loadbalancing/traces:
+      routing_key: traceID
+      protocol:
+        otlp:
+          tls:
+            # Transport security comes from the mesh (STRICT mTLS between sidecars).
+            insecure: true
+          sending_queue:
+            enabled: true
+            queue_size: 5000
+          retry_on_failure:
+            enabled: true
+      resolver:
+        dns:
+          hostname: otel-gateway.observability.svc.cluster.local
+          port: "4317"
+    otlp/gateway:
+      endpoint: dns:///otel-gateway.observability.svc.cluster.local:4317
+      balancer_name: round_robin
+      tls:
+        insecure: true
+      sending_queue:
+        enabled: true
+        queue_size: 5000
+      retry_on_failure:
+        enabled: true
+  extensions:
+    health_check:
+      endpoint: ${env:MY_POD_IP}:13133
+  service:
+    telemetry:
+      metrics:
+        address: ${env:MY_POD_IP}:8888
+    extensions: [health_check]
+    pipelines:
+      traces:
+        receivers: [otlp]
+        processors: [memory_limiter, filter/noise, k8sattributes, attributes/privacy, resource/cluster, batch]
+        exporters: [loadbalancing/traces]
+      metrics:
+        receivers: [otlp]
+        processors: [memory_limiter, k8sattributes, resource/cluster, batch]
+        exporters: [otlp/gateway]
+      logs:
+        receivers: [otlp, filelog]
+        processors: [memory_limiter, k8sattributes, attributes/privacy, resource/cluster, batch]
+        exporters: [otlp/gateway]

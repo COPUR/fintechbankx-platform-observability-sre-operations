@@ -1,0 +1,88 @@
+# YACE exporter. IAM (IRSA role <cluster>-obs-yace, set in the overlay):
+# cloudwatch:GetMetricData, cloudwatch:ListMetrics, tag:GetResources, read-only.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: yace
+  labels:
+    app.kubernetes.io/name: yace
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: yace
+  labels:
+    app.kubernetes.io/name: yace
+spec:
+  selector:
+    app.kubernetes.io/name: yace
+  ports:
+    - name: http
+      port: 5000
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: yace
+  labels:
+    app.kubernetes.io/name: yace
+spec:
+  # CloudWatch API calls are billed per metric; one replica, Prometheus HA covers scraping.
+  replicas: 1
+  revisionHistoryLimit: 5
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: yace
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: yace
+        sidecar.istio.io/inject: "true"
+    spec:
+      serviceAccountName: yace
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: yace
+          image: quay.io/prometheuscommunity/yet-another-cloudwatch-exporter:v0.61.2
+          imagePullPolicy: IfNotPresent
+          args:
+            - --config.file=/config/config.yml
+            - --scraping-interval=60
+          ports:
+            - name: http
+              containerPort: 5000
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: config
+              mountPath: /config
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: yace-config
