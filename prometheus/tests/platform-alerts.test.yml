@@ -29,13 +29,24 @@ tests:
           - labels: 'service_id:http_server_requests_error_ratio:rate5m{namespace="payments",service_id="svc-pay-initiation-settlement"}'
             value: 0.1
 
-  - name: all instances down pages, one instance down warns
+  - name: all instances not ready pages; a pod without app metrics warns
     interval: 1m
     input_series:
+      - series: 'kube_pod_labels{namespace="risk",pod="r-1",label_fintechbankx_io_service_id="svc-rsk-decisioning"}'
+        values: '1x15'
+      - series: 'kube_pod_labels{namespace="risk",pod="r-2",label_fintechbankx_io_service_id="svc-rsk-decisioning"}'
+        values: '1x15'
+      - series: 'kube_pod_status_ready{namespace="risk",pod="r-1",condition="true"}'
+        values: '1x5 0x10'
+      - series: 'kube_pod_status_ready{namespace="risk",pod="r-2",condition="true"}'
+        values: '1x5 0x10'
+      # merged-metrics target up, but only r-1 still exposes Micrometer series
       - series: 'up{namespace="risk",service_id="svc-rsk-decisioning",pod="r-1"}'
-        values: '1x5 0x10'
+        values: '1x15'
       - series: 'up{namespace="risk",service_id="svc-rsk-decisioning",pod="r-2"}'
-        values: '1x5 0x10'
+        values: '1x15'
+      - series: 'process_uptime_seconds{namespace="risk",service_id="svc-rsk-decisioning",pod="r-1"}'
+        values: '100+60x15'
     alert_rule_test:
       - eval_time: 9m
         alertname: ServiceAllInstancesDown
@@ -44,13 +55,23 @@ tests:
               severity: critical
               namespace: risk
               service_id: svc-rsk-decisioning
+              label_fintechbankx_io_service_id: svc-rsk-decisioning
             exp_annotations:
-              summary: No instance of svc-rsk-decisioning is up.
-              description: Every scraped pod of svc-rsk-decisioning in risk reports up == 0.
+              summary: No ready instance of svc-rsk-decisioning.
+              description: Every pod labelled fintechbankx.io/service-id=svc-rsk-decisioning in risk is not ready.
               runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/ServiceAllInstancesDown.md
       - eval_time: 9m
         alertname: ServiceInstanceScrapeFailing
-        exp_alerts: []
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: risk
+              service_id: svc-rsk-decisioning
+              pod: r-2
+            exp_annotations:
+              summary: svc-rsk-decisioning pod r-2 exposes no application metrics.
+              description: Either the merged-metrics target (port 15020) of risk/r-2 is down, or the sidecar cannot read /actuator/prometheus on 8081 (app not started, wrong prometheus.io annotations).
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/ServiceInstanceScrapeFailing.md
 
   - name: hikari timeouts page immediately
     interval: 1m

@@ -4,7 +4,7 @@ Severity: critical. Source rule: see `prometheus/rules/` (search for `alert: Ser
 
 ## Meaning
 
-Every scraped pod of the service reports `up == 0`.
+kube-state-metrics reports that no pod labelled `fintechbankx.io/service-id=<id>` is Ready for 2 minutes.
 
 ## Impact
 
@@ -15,7 +15,7 @@ The bounded context is unavailable; upstream callers fail or queue work.
 1. `kubectl -n <namespace> get deploy,rs,pod -l fintechbankx.io/service-id=<id>`.
 2. `kubectl -n <namespace> logs deploy/<sa> -c <sa> --previous` for start-up failures (Flyway, secrets, OIDC issuer).
 3. ExternalSecret status: `kubectl -n <namespace> get externalsecret`.
-4. If pods are Running and Ready, the problem is scraping, not the service: see ServiceInstanceScrapeFailing.
+4. Readiness group includes the database: check Aurora alerts and the readiness endpoint (`/actuator/health/readiness` on 8081).
 
 ## Mitigate
 
