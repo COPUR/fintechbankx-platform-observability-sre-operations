@@ -5,8 +5,14 @@
 # consent, payee; retail, corporate and metadata only consume):
 #   outbox_oldest_pending_age_seconds  gauge, age of the oldest unpublished event
 #   outbox_send_failures_total         counter, tag exception = simple class name
-#   outbox_parked_events_total         counter, tag exception; events the relay
-#                                      gave up on (never published without the squad)
+#   outbox_parked_events_total         counter, tag exception = simple class name,
+#                                      or OperatorPark when an operator parked the
+#                                      event; events taken out of the send loop
+#                                      (never published without the squad)
+#   outbox_parked_rows                 gauge, rows currently parked in the outbox
+#                                      (the former gauge outbox.parked.events,
+#                                      renamed); not alerted on, read it in the
+#                                      OutboxEventsParked runbook
 # Rules are keyed on service_id, the pod label fintechbankx.io/service-id that
 # the PodMonitor copies to every series (series without it are not evaluated,
 # like every other per-service rule). One threshold for every relay.

@@ -76,7 +76,9 @@ Services may also ship their own PodMonitor/PrometheusRule; Prometheus selects t
   warning; `OutboxEventsParked`: any parked event in 15 minutes, per `exception`, warning;
   `KafkaConsumerGroupStuck`: MSK `EstimatedMaxTimeLag` of a `cg.*` group above 900 s for 5 minutes) use the
   metrics every relay service emits (`outbox_oldest_pending_age_seconds`,
-  `outbox_send_failures_total{exception}`, `outbox_parked_events_total{exception}`), are keyed on `service_id`
+  `outbox_send_failures_total{exception}`, `outbox_parked_events_total{exception}`; `exception` = simple class
+  name, or `OperatorPark` for operator parks; the gauge `outbox_parked_rows`, formerly `outbox.parked.events`, shows
+  what is still parked and is read in the runbook, not alerted on), are keyed on `service_id`
   (pod label `fintechbankx.io/service-id`) like the other per-service rules, count the first event of a lazily
   registered counter, and carry `squad` = the service's own `squad` metric tag, or its namespace when a series has none
   (the scrape config never sets `squad`; `scripts/validate/scrape_labels_check.py` enforces it). Alertmanager still routes by severity only (critical to
