@@ -44,6 +44,12 @@ spec:
         - sourceLabels: [__meta_kubernetes_pod_label_version]
           targetLabel: version
       metricRelabelings:
+        # Services also tag metrics app=<service account> (Micrometer common
+        # tag, the same value as the target label app above). honorLabels stays
+        # false so a pod cannot override app, service_id or namespace; the
+        # scraped duplicate Prometheus renames to exported_app is dropped.
+        - regex: exported_app
+          action: labeldrop
         # Envoy cluster/listener internals are high-cardinality; keep what
         # dashboards and rules use.
         - sourceLabels: [__name__]

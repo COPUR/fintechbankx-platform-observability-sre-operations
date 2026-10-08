@@ -36,6 +36,10 @@ def main(paths):
                         if label.replace(".", "_").replace("/", "_").replace("-", "_") in PROTECTED:
                             errors.append(f"{name}: {key} sets {label}")
                 for ep in endpoints(spec):
+                    # Scraped labels must not override target identity labels
+                    # (app, service_id, namespace) that alerts and routing use.
+                    if ep.get("honorLabels"):
+                        errors.append(f"{name}: honorLabels true lets a pod override app, service_id and namespace")
                     for kind in ("relabelings", "metricRelabelings"):
                         for r in ep.get(kind) or []:
                             if r.get("targetLabel") in PROTECTED:
