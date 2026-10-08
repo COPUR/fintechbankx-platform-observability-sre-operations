@@ -1,0 +1,41 @@
+# Routing cases for scripts/validate/alertmanager_routes_test.py: each label set
+# must resolve (amtool config routes test) to exactly these receivers, in order.
+# Squad routes are keyed on label squad, or on namespace when squad is empty.
+# The SRE receivers stay a backstop after every squad route (continue: true).
+cases:
+  - name: Watchdog goes to the dead man's switch only
+    labels: {alertname: Watchdog, severity: none}
+    receivers: [deadman]
+  - name: critical lending alert pages the lending squad and the SRE backstop
+    labels: {alertname: OutboxRelayStalled, severity: critical, squad: lending, namespace: lending, service_id: svc-ln-loan-lifecycle}
+    receivers: [lending-pager, lending-tickets, sre-pager, sre-tickets]
+  - name: warning payments alert is a ticket for payments
+    labels: {alertname: OutboxEventsParked, severity: warning, squad: payments, namespace: payments}
+    receivers: [payments-tickets, sre-tickets]
+  - name: customer squad
+    labels: {alertname: OutboxSendFailures, severity: warning, squad: customer, namespace: customer}
+    receivers: [customer-tickets, sre-tickets]
+  - name: risk squad tag wins over the platform namespace
+    labels: {alertname: OutboxRelayStalled, severity: critical, squad: risk, namespace: platform}
+    receivers: [risk-pager, risk-tickets, sre-pager, sre-tickets]
+  - name: compliance squad
+    labels: {alertname: OutboxEventsParked, severity: warning, squad: compliance, namespace: compliance}
+    receivers: [compliance-tickets, sre-tickets]
+  - name: open-finance squad
+    labels: {alertname: OutboxEventsParked, severity: critical, squad: open-finance, namespace: open-finance}
+    receivers: [open-finance-pager, open-finance-tickets, sre-pager, sre-tickets]
+  - name: platform squad
+    labels: {alertname: KafkaUnderReplicatedPartitions, severity: critical, squad: platform}
+    receivers: [platform-pager, platform-tickets, sre-pager, sre-tickets]
+  - name: no squad label falls back to the namespace
+    labels: {alertname: HikariPoolSaturated, severity: warning, namespace: open-finance, service_id: svc-of-consent-authorization}
+    receivers: [open-finance-tickets, sre-tickets]
+  - name: no squad and an unknown namespace reaches SRE only
+    labels: {alertname: OtelCollectorExportFailing, severity: critical, namespace: observability}
+    receivers: [sre-pager, sre-tickets]
+  - name: Keycloak admin event pages security and the customer squad
+    labels: {alertname: KeycloakServiceAccountAdminEventOutOfScope, severity: critical, team: security, squad: customer, namespace: customer, service_id: svc-cus-profile-kyc}
+    receivers: [security-pager, security-tickets, customer-pager, customer-tickets, sre-pager, sre-tickets]
+  - name: info alerts stay silent
+    labels: {alertname: SomeInfo, severity: info, squad: lending}
+    receivers: ["null"]

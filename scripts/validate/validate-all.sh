@@ -52,9 +52,9 @@ rules() {
   fi
   step "alert metadata, runbooks and rendered PrometheusRule CRs"
   python3 scripts/rules/rules_tool.py check
-  step "amtool check-config (alertmanager.config from kube-prometheus-stack values)"
+  step "amtool check-config and routing cases (alertmanager.config from kube-prometheus-stack values)"
   python3 -c 'import sys,yaml; v=yaml.safe_load(open("deploy/values/kube-prometheus-stack.yaml")); yaml.safe_dump(v["alertmanager"]["config"], sys.stdout)' > "${OUT}/alertmanager.yaml"
-  amtool check-config "${OUT}/alertmanager.yaml"
+  python3 scripts/validate/alertmanager_routes_test.py --config "${OUT}/alertmanager.yaml"
 }
 
 dashboards() {

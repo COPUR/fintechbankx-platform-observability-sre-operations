@@ -2,6 +2,29 @@
 
 One page per alert defined in `prometheus/rules/`. Every alert's `runbook_url` points here; `scripts/rules/rules_tool.py check` fails CI when a page is missing.
 
+## Routing (Proposed)
+
+Alertmanager (`alertmanager.config` in `deploy/values/kube-prometheus-stack.yaml`) routes every alert on its
+`squad` label, or on its namespace when it has no `squad`:
+
+| Team | Matches | `critical` | `warning` (and `critical`) |
+| --- | --- | --- | --- |
+| lending, payments, customer, risk, compliance, open-finance, platform | `squad="<team>"`, or `squad=""` and `namespace="<team>"` | `<team>-pager` (PagerDuty) | `<team>-tickets` (Slack `#fbx-<team>-alerts`) |
+| security | `team="security"` (KeycloakServiceAccountAdminEventOutOfScope; the customer squad is notified too) | `security-pager` | `security-tickets` |
+| SRE backstop | every alert, after the routes above | `sre-pager` | `sre-tickets` |
+
+`info` alerts are not sent. The Watchdog goes to the `deadman` receiver only.
+
+**Receiver endpoints are operator-filled.** No endpoint, routing key or webhook URL is committed. Each receiver
+reads a file from the Secret `alertmanager-receivers`, which ExternalSecrets syncs from Secrets Manager
+`<env>/observability/alertmanager-receivers`. Operators add the JSON keys `<team>-pagerduty-routing-key` and
+`<team>-slack-webhook-url` for every team above (plus `pagerduty-routing-key`, `slack-webhook-url` and
+`deadman-webhook-url` for SRE). A missing key leaves that receiver failing (`alertmanager_notifications_failed_total`)
+while the SRE backstop still gets the alert. Until a squad confirms its receivers, treat the SRE on-call as the
+first responder. `scripts/validate/alertmanager_routes_test.py` (run by `validate-all.sh rules`) checks the
+routing cases in `scripts/validate/testdata/alertmanager-routes.yaml` with `amtool config routes test` and fails on
+an inline endpoint.
+
 - [AuroraCpuHigh](AuroraCpuHigh.md)
 - [AuroraFreeableMemoryLow](AuroraFreeableMemoryLow.md)
 - [AuroraReplicaLagHigh](AuroraReplicaLagHigh.md)

@@ -178,6 +178,9 @@ def main():
         for a in alerts:
             missing = [k for k in ("severity", "squad", "service_id") if not a["labels"].get(k)]
             missing += [k for k in ("summary", "runbook_url") if not a["annotations"].get(k)]
+            # Alertmanager routes team=security to the security on-call
+            if a["labels"].get("team") != "security":
+                missing.append("team=security")
             if missing:
                 ok = False
                 print(f"loki-rules: FAIL alert {a['labels'].get('alertname')} lacks {', '.join(missing)}",

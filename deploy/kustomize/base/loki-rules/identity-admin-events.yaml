@@ -36,6 +36,9 @@ groups:
             [5m])) > 0
         labels: &kc-admin-labels
           severity: critical
+          # Routed to the security on-call and to the customer squad (Alertmanager
+          # routes team=security and squad=customer).
+          team: security
           squad: customer
           namespace: customer
           service_id: svc-cus-profile-kyc

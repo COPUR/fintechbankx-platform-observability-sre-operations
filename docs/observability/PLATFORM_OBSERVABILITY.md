@@ -84,9 +84,12 @@ Services may also ship their own PodMonitor/PrometheusRule; Prometheus selects t
   (pod label `fintechbankx.io/service-id`) like the other per-service rules, count the first event of a lazily
   registered counter (a counter is new only with no sample in the preceding hour, so a missed scrape does not
   re-raise old counts), and carry `squad` = the service's own `squad` metric tag, or its namespace when a series has none
-  (the scrape config never sets `squad`; `scripts/validate/scrape_labels_check.py` enforces it). Alertmanager still routes by severity only (critical to
-  the SRE pager); routing on `squad` to per-squad receivers needs their PagerDuty routing keys (not yet
-  provisioned). `OutboxBacklogGrowing` is suppressed while the same service's relay is stalled. AMP remote
+  (the scrape config never sets `squad`; `scripts/validate/scrape_labels_check.py` enforces it). Alertmanager routes on `squad` (or on the namespace when an alert
+  has no `squad`) to per-squad receivers for lending, payments, customer, risk, compliance, open-finance and
+  platform, paging on `critical` and ticketing `critical|warning` inside each; `team="security"` (the Keycloak
+  admin-event alert) also goes to the security on-call. The SRE pager and ticket receivers stay a backstop for
+  every alert. Receiver endpoints are operator-filled secrets (see the runbooks README);
+  `scripts/validate/alertmanager_routes_test.py` checks the routing with `amtool config routes test`. `OutboxBacklogGrowing` is suppressed while the same service's relay is stalled. AMP remote
   write keeps every raw series these alerts read (`scripts/validate/amp_keep_check.py`).
 
 - Log-based alerts run in the Loki ruler (backend pods; rules from ConfigMaps labelled `loki_rule`, local ruler
@@ -141,7 +144,8 @@ Buckets `fintechbankx-<env>-obs-traces`, `fintechbankx-<env>-obs-logs-chunks`, `
 
 Secrets Manager entries (synced by ExternalSecrets): `<env>/observability/grafana-admin`,
 `<env>/observability-grafana/oidc-client` (property `client_secret`), `<env>/observability/alertmanager-receivers`
-(`slack-webhook-url`, `pagerduty-routing-key`, `deadman-webhook-url`), `<env>/observability/grafana-db`
+(`slack-webhook-url`, `pagerduty-routing-key`, `deadman-webhook-url`, and per team `<team>-pagerduty-routing-key`,
+`<team>-slack-webhook-url` for security, lending, payments, customer, risk, compliance, open-finance, platform), `<env>/observability/grafana-db`
 (staging, prod; `GF_DATABASE_*`).
 
 ## Telemetry redaction (Proposed)
