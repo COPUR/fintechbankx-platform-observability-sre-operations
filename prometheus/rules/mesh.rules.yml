@@ -1,0 +1,36 @@
+# Istio mesh security signals. istio_requests_total comes from the sidecar
+# PodMonitor (port http-envoy-prom); envoy SSL counters need the mesh repo to
+# include "ssl" in proxyStatsMatcher.inclusionRegexps (see docs/runbooks).
+groups:
+  - name: fintechbankx-mesh-mtls
+    rules:
+      - alert: MeshPlaintextTrafficAccepted
+        expr: sum by (destination_workload_namespace, destination_workload) (rate(istio_requests_total{reporter="destination", connection_security_policy!="mutual_tls"}[5m])) > 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.destination_workload_namespace }}/{{ $labels.destination_workload }} accepts traffic that is not mutual TLS."
+          description: "Mesh-wide STRICT mTLS should make this impossible; a PeerAuthentication or sidecar opt-out weakened it."
+          runbook_url: "https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/MeshPlaintextTrafficAccepted.md"
+      - alert: MeshMtlsHandshakeFailures
+        expr: sum by (namespace, pod) (rate(envoy_listener_ssl_connection_error[5m])) > 0.1
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Sidecar {{ $labels.namespace }}/{{ $labels.pod }} rejects TLS handshakes ({{ $value | humanize }}/s)."
+          description: "Usually a non-mesh client calling a STRICT workload, or expired/untrusted workload certificates."
+          runbook_url: "https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/MeshMtlsHandshakeFailures.md"
+      - alert: MeshAuthorizationDenials
+        expr: |
+          sum by (destination_workload_namespace, destination_workload, source_principal) (
+            rate(istio_requests_total{reporter="destination", response_code="403", response_flags="-"}[5m])
+          ) > 1
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.source_principal }} is denied by {{ $labels.destination_workload_namespace }}/{{ $labels.destination_workload }} more than once per second."
+          description: "Includes application 403s; check whether the default-deny AuthorizationPolicy lacks an ALLOW for this caller."
+          runbook_url: "https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/MeshAuthorizationDenials.md"

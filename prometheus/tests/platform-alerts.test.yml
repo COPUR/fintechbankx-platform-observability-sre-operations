@@ -1,0 +1,112 @@
+# Unit tests for the hand-written recording and alerting rules.
+rule_files:
+  - ../rules/service-red.rules.yml
+  - ../rules/service-health.rules.yml
+  - ../rules/jvm-hikari.rules.yml
+  - ../rules/kafka-outbox.rules.yml
+  - ../rules/mesh.rules.yml
+evaluation_interval: 1m
+
+tests:
+  - name: RED recording rules aggregate per service id and drop actuator traffic
+    interval: 1m
+    input_series:
+      - series: 'http_server_requests_seconds_count{namespace="payments",service_id="svc-pay-initiation-settlement",pod="a",method="POST",uri="/api/v1/payments",status="201"}'
+        values: '0+540x10'
+      - series: 'http_server_requests_seconds_count{namespace="payments",service_id="svc-pay-initiation-settlement",pod="b",method="POST",uri="/api/v1/payments",status="500"}'
+        values: '0+60x10'
+      - series: 'http_server_requests_seconds_count{namespace="payments",service_id="svc-pay-initiation-settlement",pod="a",method="GET",uri="/actuator/health",status="200"}'
+        values: '0+600x10'
+    promql_expr_test:
+      - eval_time: 10m
+        expr: service_id:http_server_requests:rate5m
+        exp_samples:
+          - labels: 'service_id:http_server_requests:rate5m{namespace="payments",service_id="svc-pay-initiation-settlement"}'
+            value: 10
+      - eval_time: 10m
+        expr: service_id:http_server_requests_error_ratio:rate5m
+        exp_samples:
+          - labels: 'service_id:http_server_requests_error_ratio:rate5m{namespace="payments",service_id="svc-pay-initiation-settlement"}'
+            value: 0.1
+
+  - name: all instances down pages, one instance down warns
+    interval: 1m
+    input_series:
+      - series: 'up{namespace="risk",service_id="svc-rsk-decisioning",pod="r-1"}'
+        values: '1x5 0x10'
+      - series: 'up{namespace="risk",service_id="svc-rsk-decisioning",pod="r-2"}'
+        values: '1x5 0x10'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: ServiceAllInstancesDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: risk
+              service_id: svc-rsk-decisioning
+            exp_annotations:
+              summary: No instance of svc-rsk-decisioning is up.
+              description: Every scraped pod of svc-rsk-decisioning in risk reports up == 0.
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/ServiceAllInstancesDown.md
+      - eval_time: 9m
+        alertname: ServiceInstanceScrapeFailing
+        exp_alerts: []
+
+  - name: hikari timeouts page immediately
+    interval: 1m
+    input_series:
+      - series: 'hikaricp_connections_timeout_total{namespace="customer",service_id="svc-cus-profile-kyc",pod="c-1",pool="HikariPool-1"}'
+        values: '0 0 0 3 3'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: HikariConnectionTimeouts
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: customer
+              service_id: svc-cus-profile-kyc
+              pool: HikariPool-1
+            exp_annotations:
+              summary: svc-cus-profile-kyc failed to obtain database connections (pool HikariPool-1).
+              description: 3 connection acquisitions timed out in the last 5 minutes; requests are failing.
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/HikariConnectionTimeouts.md
+
+  - name: outbox that never drains is a stalled relay; one that drains is fine
+    interval: 1m
+    input_series:
+      - series: 'loan_outbox_pending{namespace="lending",service_id="svc-ln-loan-lifecycle",pod="l-1"}'
+        values: '5+1x30'
+      - series: 'payment_outbox_pending{namespace="payments",service_id="svc-pay-initiation-settlement",pod="p-1"}'
+        values: '5 0 7 0 3 0 2 0 9 0 4 0 6 0 1 0 8 0 2 0 5 0 3 0 7 0 1 0 4 0 2'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: OutboxRelayStalled
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: lending
+              service_id: svc-ln-loan-lifecycle
+            exp_annotations:
+              summary: svc-ln-loan-lifecycle outbox has not drained for 20 minutes; domain events are not reaching Kafka.
+              description: The backlog never dropped to zero and did not shrink over 15 minutes. Downstream contexts are working on stale state.
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxRelayStalled.md
+
+  - name: plaintext traffic into a STRICT workload is critical
+    interval: 1m
+    input_series:
+      - series: 'istio_requests_total{reporter="destination",destination_workload_namespace="lending",destination_workload="loan-lifecycle-service",connection_security_policy="none",response_code="200",response_flags="-"}'
+        values: '0+10x15'
+      - series: 'istio_requests_total{reporter="destination",destination_workload_namespace="customer",destination_workload="customer-profile-kyc-service",connection_security_policy="mutual_tls",response_code="200",response_flags="-"}'
+        values: '0+10x15'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: MeshPlaintextTrafficAccepted
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              destination_workload_namespace: lending
+              destination_workload: loan-lifecycle-service
+            exp_annotations:
+              summary: lending/loan-lifecycle-service accepts traffic that is not mutual TLS.
+              description: Mesh-wide STRICT mTLS should make this impossible; a PeerAuthentication or sidecar opt-out weakened it.
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/MeshPlaintextTrafficAccepted.md

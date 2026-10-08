@@ -1,0 +1,62 @@
+# JVM and HikariCP saturation. Series come from Micrometer (Spring Boot actuator):
+# jvm_memory_*, jvm_gc_pause_seconds_*, hikaricp_connections_*.
+groups:
+  - name: fintechbankx-jvm-saturation
+    rules:
+      - record: service_id_pod:jvm_heap_utilisation:ratio
+        expr: |
+          sum by (namespace, service_id, pod) (jvm_memory_used_bytes{service_id!="", area="heap"})
+          /
+          sum by (namespace, service_id, pod) (jvm_memory_max_bytes{service_id!="", area="heap"} > 0)
+      - record: service_id_pod:jvm_gc_pause_seconds:rate5m
+        expr: sum by (namespace, service_id, pod) (rate(jvm_gc_pause_seconds_sum{service_id!=""}[5m]))
+      - alert: JvmHeapSaturationHigh
+        expr: service_id_pod:jvm_heap_utilisation:ratio > 0.90
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.service_id }} pod {{ $labels.pod }} uses more than 90% of its heap."
+          description: "Heap utilisation is {{ $value | humanizePercentage }} for 10 minutes; expect GC thrash and OOM kills."
+          runbook_url: "https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/JvmHeapSaturationHigh.md"
+      - alert: JvmGcTimeHigh
+        expr: service_id_pod:jvm_gc_pause_seconds:rate5m > 0.10
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.service_id }} pod {{ $labels.pod }} spends more than 10% of wall time in GC pauses."
+          runbook_url: "https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/JvmGcTimeHigh.md"
+  - name: fintechbankx-hikari-saturation
+    rules:
+      - record: service_id_pool:hikaricp_connections_utilisation:ratio
+        expr: |
+          max by (namespace, service_id, pool) (hikaricp_connections_active{service_id!=""})
+          /
+          max by (namespace, service_id, pool) (hikaricp_connections_max{service_id!=""} > 0)
+      # Migrated from the monolith rule HikariPoolPendingConnections (job selector replaced by service_id).
+      - alert: HikariPoolPendingConnections
+        expr: max by (namespace, service_id, pool) (hikaricp_connections_pending{service_id!=""}) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.service_id }} has callers waiting for a database connection (pool {{ $labels.pool }})."
+          runbook_url: "https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/HikariPoolPendingConnections.md"
+      - alert: HikariPoolSaturated
+        expr: service_id_pool:hikaricp_connections_utilisation:ratio > 0.90
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.service_id }} uses more than 90% of its database pool {{ $labels.pool }}."
+          runbook_url: "https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/HikariPoolSaturated.md"
+      - alert: HikariConnectionTimeouts
+        expr: sum by (namespace, service_id, pool) (increase(hikaricp_connections_timeout_total{service_id!=""}[5m])) > 0
+        for: 0m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.service_id }} failed to obtain database connections (pool {{ $labels.pool }})."
+          description: "{{ $value }} connection acquisitions timed out in the last 5 minutes; requests are failing."
+          runbook_url: "https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/HikariConnectionTimeouts.md"
