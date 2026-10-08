@@ -4,6 +4,7 @@ rule_files:
   - ../rules/service-health.rules.yml
   - ../rules/jvm-hikari.rules.yml
   - ../rules/kafka-outbox.rules.yml
+  - ../rules/aws-managed-services.rules.yml
   - ../rules/mesh.rules.yml
 evaluation_interval: 1m
 
@@ -92,25 +93,184 @@ tests:
               description: 3 connection acquisitions timed out in the last 5 minutes; requests are failing.
               runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/HikariConnectionTimeouts.md
 
-  - name: outbox that never drains is a stalled relay; one that drains is fine
+  - name: outbox relay ramp with throughput does not page; old pending events do
     interval: 1m
     input_series:
-      - series: 'loan_outbox_pending{namespace="lending",service_id="svc-ln-loan-lifecycle",pod="l-1"}'
-        values: '5+1x30'
-      - series: 'payment_outbox_pending{namespace="payments",service_id="svc-pay-initiation-settlement",pod="p-1"}'
-        values: '5 0 7 0 3 0 2 0 9 0 4 0 6 0 1 0 8 0 2 0 5 0 3 0 7 0 1 0 4 0 2'
+      # healthy ramp: backlog grows steadily but the relay keeps publishing, the
+      # oldest pending event stays seconds old (the old pending-count rule paged here)
+      - series: 'loan_outbox_pending{namespace="lending",service_id="svc-ln-loan-lifecycle",app="loan-lifecycle-service",pod="l-1"}'
+        values: '5+10x30'
+      - series: 'outbox_oldest_pending_age_seconds{namespace="lending",service_id="svc-ln-loan-lifecycle",app="loan-lifecycle-service",pod="l-1"}'
+        values: '2 5 3 8 4 6 2 7 3 5 4 6 2 8 3 5 4 6 2 7 3 5 4 6 2 8 3 5 4 6 2'
+      # stuck relay: the oldest pending event ages one minute per minute
+      - series: 'outbox_oldest_pending_age_seconds{namespace="payments",service_id="svc-pay-initiation-settlement",app="payment-initiation-settlement-service",pod="p-1"}'
+        values: '0+60x30'
+      # same, from a service that tags its metrics with its squad: the tag wins
+      # over the namespace (a risk service running in the platform namespace)
+      - series: 'outbox_oldest_pending_age_seconds{namespace="platform",squad="risk",service_id="svc-rsk-decisioning",app="risk-decisioning-service",pod="r-1"}'
+        values: '0+60x30'
     alert_rule_test:
-      - eval_time: 25m
+      - eval_time: 30m
         alertname: OutboxRelayStalled
         exp_alerts:
           - exp_labels:
+              severity: warning
+              squad: payments
+              namespace: payments
+              service_id: svc-pay-initiation-settlement
+              app: payment-initiation-settlement-service
+            exp_annotations:
+              summary: payment-initiation-settlement-service (squad payments) has an outbox event pending for 30m 0s; domain events are not reaching Kafka.
+              description: The oldest unpublished outbox event is older than 5 minutes (warning) / 15 minutes (critical). Downstream contexts are working on stale state.
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxRelayStalled.md
+          - exp_labels:
               severity: critical
+              squad: payments
+              namespace: payments
+              service_id: svc-pay-initiation-settlement
+              app: payment-initiation-settlement-service
+            exp_annotations:
+              summary: payment-initiation-settlement-service (squad payments) has an outbox event pending for 30m 0s; domain events are not reaching Kafka.
+              description: The oldest unpublished outbox event is older than 5 minutes (warning) / 15 minutes (critical). Downstream contexts are working on stale state.
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxRelayStalled.md
+          - exp_labels:
+              severity: warning
+              squad: risk
+              namespace: platform
+              service_id: svc-rsk-decisioning
+              app: risk-decisioning-service
+            exp_annotations:
+              summary: risk-decisioning-service (squad risk) has an outbox event pending for 30m 0s; domain events are not reaching Kafka.
+              description: The oldest unpublished outbox event is older than 5 minutes (warning) / 15 minutes (critical). Downstream contexts are working on stale state.
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxRelayStalled.md
+          - exp_labels:
+              severity: critical
+              squad: risk
+              namespace: platform
+              service_id: svc-rsk-decisioning
+              app: risk-decisioning-service
+            exp_annotations:
+              summary: risk-decisioning-service (squad risk) has an outbox event pending for 30m 0s; domain events are not reaching Kafka.
+              description: The oldest unpublished outbox event is older than 5 minutes (warning) / 15 minutes (critical). Downstream contexts are working on stale state.
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxRelayStalled.md
+      # 15m old at 15m, critical needs 5 more minutes above 900s
+      - eval_time: 19m
+        alertname: OutboxRelayStalled
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              squad: payments
+              namespace: payments
+              service_id: svc-pay-initiation-settlement
+              app: payment-initiation-settlement-service
+            exp_annotations:
+              summary: payment-initiation-settlement-service (squad payments) has an outbox event pending for 19m 0s; domain events are not reaching Kafka.
+              description: The oldest unpublished outbox event is older than 5 minutes (warning) / 15 minutes (critical). Downstream contexts are working on stale state.
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxRelayStalled.md
+          - exp_labels:
+              severity: warning
+              squad: risk
+              namespace: platform
+              service_id: svc-rsk-decisioning
+              app: risk-decisioning-service
+            exp_annotations:
+              summary: risk-decisioning-service (squad risk) has an outbox event pending for 19m 0s; domain events are not reaching Kafka.
+              description: The oldest unpublished outbox event is older than 5 minutes (warning) / 15 minutes (critical). Downstream contexts are working on stale state.
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxRelayStalled.md
+      - eval_time: 30m
+        alertname: OutboxBacklogGrowing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
               namespace: lending
               service_id: svc-ln-loan-lifecycle
             exp_annotations:
-              summary: svc-ln-loan-lifecycle outbox has not drained for 20 minutes; domain events are not reaching Kafka.
-              description: The backlog never dropped to zero and did not shrink over 15 minutes. Downstream contexts are working on stale state.
-              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxRelayStalled.md
+              summary: svc-ln-loan-lifecycle has 305 unpublished outbox events and the backlog is growing.
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxBacklogGrowing.md
+
+  - name: outbox send failures warn per exception
+    interval: 1m
+    input_series:
+      - series: 'outbox_send_failures_total{namespace="customer",service_id="svc-cus-profile-kyc",app="customer-profile-kyc-service",pod="c-1",exception="TimeoutException"}'
+        values: '0+3x20'
+      - series: 'outbox_send_failures_total{namespace="customer",service_id="svc-cus-profile-kyc",app="customer-profile-kyc-service",pod="c-2",exception="TimeoutException"}'
+        values: '0+3x20'
+      # failed once, then recovered: no alert
+      - series: 'outbox_send_failures_total{namespace="customer",service_id="svc-cus-profile-kyc",app="customer-profile-kyc-service",pod="c-1",exception="RecordTooLargeException"}'
+        values: '0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: OutboxSendFailures
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              squad: customer
+              namespace: customer
+              service_id: svc-cus-profile-kyc
+              app: customer-profile-kyc-service
+              exception: TimeoutException
+            exp_annotations:
+              summary: customer-profile-kyc-service (squad customer) outbox sends fail with TimeoutException (0.10/s).
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxSendFailures.md
+
+  - name: a consumer group stuck on a partition pages the squad of the consuming service
+    interval: 1m
+    input_series:
+      # consume-only open-finance service, transient DB error retried forever: time lag grows
+      - series: 'aws_kafka_estimated_max_time_lag_maximum{dimension_Cluster_Name="fbx-msk",dimension_Consumer_Group="cg.svc-of-personal-financial-data.consent-projection.v1",dimension_Topic="evt.of.consent.v1"}'
+        values: '0+60x25'
+      - series: 'up{namespace="open-finance",service_id="svc-of-personal-financial-data",pod="o-1"}'
+        values: '1x25'
+      # healthy group: a few seconds behind
+      - series: 'aws_kafka_estimated_max_time_lag_maximum{dimension_Cluster_Name="fbx-msk",dimension_Consumer_Group="cg.svc-ln-loan-lifecycle.loan-repayment-allocation.v1",dimension_Topic="evt.pay.payment.v1"}'
+        values: '3x25'
+      - series: 'up{namespace="lending",service_id="svc-ln-loan-lifecycle",pod="l-1"}'
+        values: '1x25'
+      # consume-only service whose metrics carry a squad tag: the tag wins
+      - series: 'aws_kafka_estimated_max_time_lag_maximum{dimension_Cluster_Name="fbx-msk",dimension_Consumer_Group="cg.svc-of-business-financial-data.consent-projection.v1",dimension_Topic="evt.of.consent.v1"}'
+        values: '0+60x25'
+      - series: 'up{namespace="open-finance-corporate",service_id="svc-of-business-financial-data",pod="b-1"}'
+        values: '1x25'
+      - series: 'process_uptime_seconds{namespace="open-finance-corporate",squad="open-finance",service_id="svc-of-business-financial-data",app="business-financial-data-service",pod="b-1"}'
+        values: '100+60x25'
+      # group whose service exposes no metrics (yet): still alerts, without a squad
+      - series: 'aws_kafka_estimated_max_time_lag_maximum{dimension_Cluster_Name="fbx-msk",dimension_Consumer_Group="cg.svc-of-banking-metadata.consent-projection.v1",dimension_Topic="evt.of.consent.v1"}'
+        values: '0+60x25'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: KafkaConsumerGroupStuck
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              squad: open-finance
+              namespace: open-finance
+              service_id: svc-of-personal-financial-data
+              dimension_Cluster_Name: fbx-msk
+              dimension_Consumer_Group: cg.svc-of-personal-financial-data.consent-projection.v1
+              dimension_Topic: evt.of.consent.v1
+            exp_annotations:
+              summary: Consumer group cg.svc-of-personal-financial-data.consent-projection.v1 (squad open-finance) is 25m 0s behind on evt.of.consent.v1; a partition is probably blocked.
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/KafkaConsumerGroupStuck.md
+          - exp_labels:
+              severity: critical
+              squad: open-finance
+              namespace: open-finance-corporate
+              service_id: svc-of-business-financial-data
+              dimension_Cluster_Name: fbx-msk
+              dimension_Consumer_Group: cg.svc-of-business-financial-data.consent-projection.v1
+              dimension_Topic: evt.of.consent.v1
+            exp_annotations:
+              summary: Consumer group cg.svc-of-business-financial-data.consent-projection.v1 (squad open-finance) is 25m 0s behind on evt.of.consent.v1; a partition is probably blocked.
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/KafkaConsumerGroupStuck.md
+          - exp_labels:
+              severity: critical
+              service_id: svc-of-banking-metadata
+              dimension_Cluster_Name: fbx-msk
+              dimension_Consumer_Group: cg.svc-of-banking-metadata.consent-projection.v1
+              dimension_Topic: evt.of.consent.v1
+            exp_annotations:
+              summary: Consumer group cg.svc-of-banking-metadata.consent-projection.v1 is 25m 0s behind on evt.of.consent.v1; a partition is probably blocked.
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/KafkaConsumerGroupStuck.md
 
   - name: plaintext traffic into a STRICT workload is critical
     interval: 1m

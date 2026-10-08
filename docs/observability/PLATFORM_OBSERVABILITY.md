@@ -66,11 +66,19 @@ Services may also ship their own PodMonitor/PrometheusRule; Prometheus selects t
 - Generated rules: `prometheus/rules/generated/` via `scripts/rules/generate.sh` (Sloth v0.11.0): multi-window
   multi-burn-rate, page = 14.4x (1h and 5m) or 6x (6h and 30m), ticket = 3x (1d and 2h) or 1x (3d and 6h).
 - Hand-written rules: [`prometheus/rules/`](../../prometheus/rules): RED recording rules per `service_id`,
-  instance health, JVM heap/GC, HikariCP, outbox backlog and relay stall, Kafka client lag and producer errors,
+  instance health, JVM heap/GC, HikariCP, outbox backlog, relay stall (oldest pending event age) and send failures, Kafka client lag, consumer groups stuck on a partition (MSK time lag) and producer errors,
   Aurora and MSK (YACE), mesh mTLS and authorization, telemetry pipeline.
 - Every alert carries `severity`, `summary` and `runbook_url` = `docs/runbooks/<alert>.md`
   ([index](../runbooks/README.md)); `scripts/rules/rules_tool.py check` enforces it.
 - PrometheusRule CRs are rendered into `deploy/kustomize/base/prometheus-rules/`; CI fails on drift.
+- Outbox and consumer alerts (`OutboxRelayStalled`: oldest pending event older than 300 s warning / 900 s
+  critical for 5 minutes; `OutboxSendFailures` per `exception`; `KafkaConsumerGroupStuck`: MSK
+  `EstimatedMaxTimeLag` of a `cg.*` group above 900 s for 5 minutes) use the metrics every relay service emits
+  (`outbox_oldest_pending_age_seconds`, `outbox_send_failures_total{exception}`, common tag `app` = service
+  account) and carry `squad` = the service's own `squad` metric tag, or its namespace when a series has none
+  (the scrape config never sets `squad`; `scripts/validate/scrape_labels_check.py` enforces it). Alertmanager still routes by severity only (critical to
+  the SRE pager); routing on `squad` to per-squad receivers needs their PagerDuty routing keys (not yet
+  provisioned).
 
 ### Monolith rules: what was kept
 
@@ -93,7 +101,7 @@ folder *Legacy* with its job selector replaced by `service_id=~"svc-of-.*"`.
 | UID | Content |
 |---|---|
 | `fbx-service-red` | RED, latency percentiles, top routes, ready pods/restarts, JVM heap/GC/threads, HikariCP, service logs; variables `namespace`, `service_id` |
-| `fbx-kafka-outbox` | outbox backlog, producer errors, client and MSK lag, MSK broker health, Aurora CPU/connections/replica lag |
+| `fbx-kafka-outbox` | outbox backlog, oldest pending event age, send failures, producer errors, client and MSK lag, MSK consumer group time lag, MSK broker health, Aurora CPU/connections/replica lag |
 | `fbx-slo-burn` | 30-day SLI, objective, budget remaining, burn rate per window, firing SLO alerts |
 | `fbx-mesh` | Istio traffic, success rate, p99, non-mTLS requests, 403 by caller principal, TLS handshake errors |
 | `fbx-legacy-open-finance` | monolith dashboard (folder *Legacy*) |

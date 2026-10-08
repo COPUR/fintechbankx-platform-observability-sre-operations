@@ -56,3 +56,32 @@ groups:
         annotations:
           summary: "Consumer group {{ $labels.dimension_Consumer_Group }} is more than 1000 offsets behind on {{ $labels.dimension_Topic }}."
           runbook_url: "https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/MskConsumerGroupLagHigh.md"
+      # Time lag per consumer group (cg.<service id>.<purpose>.v<n>, every
+      # consuming service, consume-only ones included). Consumers retry transient
+      # errors without limit, so one bad record blocks its partition: the offset
+      # lag can stay small while the time lag grows. Service id from the group
+      # name; squad = the service's own squad metric tag, else the namespace it
+      # runs in (its scrape targets), empty when the service exposes no metrics.
+      - record: service_id_consumer_group:kafka_estimated_max_time_lag_seconds:max
+        expr: |
+          label_replace(
+            max by (dimension_Cluster_Name, dimension_Consumer_Group, dimension_Topic) (aws_kafka_estimated_max_time_lag_maximum{dimension_Consumer_Group=~"cg\\..+"}),
+            "service_id", "$1", "dimension_Consumer_Group", "cg\\.(svc-[a-z0-9-]+)\\..+")
+      - alert: KafkaConsumerGroupStuck
+        expr: |
+          label_replace(label_replace(label_join(
+            (service_id_consumer_group:kafka_estimated_max_time_lag_seconds:max > 900)
+              * on (service_id) group_left (namespace, squad) group by (service_id, namespace, squad) (process_uptime_seconds{service_id!=""})
+            or on (dimension_Cluster_Name, dimension_Consumer_Group, dimension_Topic)
+            (service_id_consumer_group:kafka_estimated_max_time_lag_seconds:max > 900)
+              * on (service_id) group_left (namespace) group by (service_id, namespace) (up{service_id!=""})
+            or on (dimension_Cluster_Name, dimension_Consumer_Group, dimension_Topic)
+            (service_id_consumer_group:kafka_estimated_max_time_lag_seconds:max > 900),
+            "squad_or_namespace", ";", "squad", "namespace"),
+            "squad", "$1", "squad_or_namespace", ";?([^;]+).*"), "squad_or_namespace", "", "squad_or_namespace", ".*")
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Consumer group {{ $labels.dimension_Consumer_Group }}{{ with $labels.squad }} (squad {{ . }}){{ end }} is {{ $value | humanizeDuration }} behind on {{ $labels.dimension_Topic }}; a partition is probably blocked."
+          runbook_url: "https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/KafkaConsumerGroupStuck.md"

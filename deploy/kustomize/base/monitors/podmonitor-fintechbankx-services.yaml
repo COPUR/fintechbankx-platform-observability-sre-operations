@@ -7,6 +7,8 @@
 # Istio rewrites those annotations so the sidecar agent serves merged metrics
 # (app + Envoy) on port 15020 /stats/prometheus, outside mTLS interception.
 # The mesh repo allows this scrape for SA observability/prometheus.
+# Never add a target label squad: services set it themselves (metric tag) and
+# alerts route on it (scripts/validate/scrape_labels_check.py).
 apiVersion: monitoring.coreos.com/v1
 kind: PodMonitor
 metadata:

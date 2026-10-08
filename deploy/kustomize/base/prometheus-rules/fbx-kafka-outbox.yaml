@@ -21,15 +21,34 @@ spec:
       annotations:
         summary: '{{ $labels.service_id }} has {{ $value }} unpublished outbox events and the backlog is growing.'
         runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxBacklogGrowing.md
+    - record: app:outbox_oldest_pending_age_seconds:max
+      expr: max by (namespace, squad, service_id, app) (outbox_oldest_pending_age_seconds)
     - alert: OutboxRelayStalled
-      expr: min_over_time(service_id:outbox_pending_events:max[15m]) > 0 and delta(service_id:outbox_pending_events:max[15m]) >= 0
+      expr: label_replace(label_replace(label_join(app:outbox_oldest_pending_age_seconds:max > 300, "squad_or_namespace", ";", "squad", "namespace"), "squad", "$1", "squad_or_namespace", ";?([^;]+).*"), "squad_or_namespace", "", "squad_or_namespace", ".*")
+      for: 5m
+      labels:
+        severity: warning
+      annotations:
+        summary: '{{ $labels.app }} (squad {{ $labels.squad }}) has an outbox event pending for {{ $value | humanizeDuration }}; domain events are not reaching Kafka.'
+        description: The oldest unpublished outbox event is older than 5 minutes (warning) / 15 minutes (critical). Downstream contexts are working on stale state.
+        runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxRelayStalled.md
+    - alert: OutboxRelayStalled
+      expr: label_replace(label_replace(label_join(app:outbox_oldest_pending_age_seconds:max > 900, "squad_or_namespace", ";", "squad", "namespace"), "squad", "$1", "squad_or_namespace", ";?([^;]+).*"), "squad_or_namespace", "", "squad_or_namespace", ".*")
       for: 5m
       labels:
         severity: critical
       annotations:
-        summary: '{{ $labels.service_id }} outbox has not drained for 20 minutes; domain events are not reaching Kafka.'
-        description: The backlog never dropped to zero and did not shrink over 15 minutes. Downstream contexts are working on stale state.
+        summary: '{{ $labels.app }} (squad {{ $labels.squad }}) has an outbox event pending for {{ $value | humanizeDuration }}; domain events are not reaching Kafka.'
+        description: The oldest unpublished outbox event is older than 5 minutes (warning) / 15 minutes (critical). Downstream contexts are working on stale state.
         runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxRelayStalled.md
+    - alert: OutboxSendFailures
+      expr: label_replace(label_replace(label_join(sum by (namespace, squad, service_id, app, exception) (rate(outbox_send_failures_total[5m])) > 0, "squad_or_namespace", ";", "squad", "namespace"), "squad", "$1", "squad_or_namespace", ";?([^;]+).*"), "squad_or_namespace", "", "squad_or_namespace", ".*")
+      for: 10m
+      labels:
+        severity: warning
+      annotations:
+        summary: '{{ $labels.app }} (squad {{ $labels.squad }}) outbox sends fail with {{ $labels.exception }} ({{ printf "%.2f" $value }}/s).'
+        runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxSendFailures.md
   - name: fintechbankx-kafka-clients
     rules:
     - record: service_id_client:kafka_consumer_records_lag_max:max

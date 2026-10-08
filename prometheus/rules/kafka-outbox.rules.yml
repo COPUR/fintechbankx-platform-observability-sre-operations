@@ -1,7 +1,19 @@
-# Event publication health: transactional outbox backlog and Kafka client lag.
-# Outbox gauges emitted today: loan_outbox_pending, payment_outbox_pending,
-# customer_outbox_pending (Micrometer gauge "<ctx>.outbox.pending"). The contract
-# proposes outbox_pending_events; the regex accepts both until services converge.
+# Event publication health: transactional outbox backlog and age, send failures,
+# Kafka client lag.
+# Outbox metrics, the same in every service with a relay (loan, payment
+# initiation, request-to-pay, mandates, bulk, customer, risk, compliance,
+# consent, payee; retail, corporate and metadata only consume):
+#   outbox_oldest_pending_age_seconds  gauge, age of the oldest unpublished event
+#   outbox_send_failures_total         counter, tag exception = simple class name
+# with the common tag app = the service account. The owning squad is the
+# namespace (lending, payments, customer, risk, compliance, open-finance,
+# platform). Services also tag their metrics with squad (management.metrics.tags);
+# alerts carry label squad = that tag, or the namespace when a series has none.
+# The scrape config must never set a squad target label (it would replace the
+# service's own; scripts/validate/scrape_labels_check.py fails on it).
+# Pending-count gauges (loan_outbox_pending, payment_outbox_pending,
+# customer_outbox_pending, proposed outbox_pending_events) feed the backlog
+# warning only: a count alone cannot tell a ramp from a stuck relay.
 groups:
   - name: fintechbankx-outbox
     rules:
@@ -15,15 +27,35 @@ groups:
         annotations:
           summary: "{{ $labels.service_id }} has {{ $value }} unpublished outbox events and the backlog is growing."
           runbook_url: "https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxBacklogGrowing.md"
+      - record: app:outbox_oldest_pending_age_seconds:max
+        expr: max by (namespace, squad, service_id, app) (outbox_oldest_pending_age_seconds)
+      # Age, not count: a relay that keeps publishing during a ramp keeps the oldest
+      # event seconds old; a stalled one lets it age one second per second.
+      # Warning after 5 minutes, critical (pages the squad) after 15 minutes; the
+      # critical twin inhibits the warning (same alertname, namespace, service_id).
       - alert: OutboxRelayStalled
-        expr: min_over_time(service_id:outbox_pending_events:max[15m]) > 0 and delta(service_id:outbox_pending_events:max[15m]) >= 0
+        expr: label_replace(label_replace(label_join(app:outbox_oldest_pending_age_seconds:max > 300, "squad_or_namespace", ";", "squad", "namespace"), "squad", "$1", "squad_or_namespace", ";?([^;]+).*"), "squad_or_namespace", "", "squad_or_namespace", ".*")
+        for: 5m
+        labels:
+          severity: warning
+        annotations: &outbox-stalled
+          summary: "{{ $labels.app }} (squad {{ $labels.squad }}) has an outbox event pending for {{ $value | humanizeDuration }}; domain events are not reaching Kafka."
+          description: "The oldest unpublished outbox event is older than 5 minutes (warning) / 15 minutes (critical). Downstream contexts are working on stale state."
+          runbook_url: "https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxRelayStalled.md"
+      - alert: OutboxRelayStalled
+        expr: label_replace(label_replace(label_join(app:outbox_oldest_pending_age_seconds:max > 900, "squad_or_namespace", ";", "squad", "namespace"), "squad", "$1", "squad_or_namespace", ";?([^;]+).*"), "squad_or_namespace", "", "squad_or_namespace", ".*")
         for: 5m
         labels:
           severity: critical
+        annotations: *outbox-stalled
+      - alert: OutboxSendFailures
+        expr: label_replace(label_replace(label_join(sum by (namespace, squad, service_id, app, exception) (rate(outbox_send_failures_total[5m])) > 0, "squad_or_namespace", ";", "squad", "namespace"), "squad", "$1", "squad_or_namespace", ";?([^;]+).*"), "squad_or_namespace", "", "squad_or_namespace", ".*")
+        for: 10m
+        labels:
+          severity: warning
         annotations:
-          summary: "{{ $labels.service_id }} outbox has not drained for 20 minutes; domain events are not reaching Kafka."
-          description: "The backlog never dropped to zero and did not shrink over 15 minutes. Downstream contexts are working on stale state."
-          runbook_url: "https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxRelayStalled.md"
+          summary: '{{ $labels.app }} (squad {{ $labels.squad }}) outbox sends fail with {{ $labels.exception }} ({{ printf "%.2f" $value }}/s).'
+          runbook_url: "https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxSendFailures.md"
   - name: fintechbankx-kafka-clients
     rules:
       # Micrometer KafkaClientMetrics (spring-kafka consumers). Replaces the monolith

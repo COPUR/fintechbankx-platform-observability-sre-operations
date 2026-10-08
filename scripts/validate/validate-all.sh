@@ -64,6 +64,8 @@ manifests() {
     kustomize build "deploy/kustomize/overlays/${env}/prereqs" > "${OUT}/prereqs-${env}.yaml"
     kustomize build "deploy/kustomize/overlays/${env}" > "${OUT}/platform-${env}.yaml"
     kubeconform "${KUBECONFORM_ARGS[@]}" "${OUT}/prereqs-${env}.yaml" "${OUT}/platform-${env}.yaml"
+    step "scrape configs keep the services' own squad label (${env})"
+    python3 scripts/validate/scrape_labels_check.py "${OUT}/platform-${env}.yaml"
   done
 }
 

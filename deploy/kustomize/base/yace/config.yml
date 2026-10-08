@@ -58,6 +58,9 @@ discovery:
         # Consumer lag metrics (dimensions Consumer Group, Topic).
         - name: MaxOffsetLag
           statistics: [Maximum]
+        # Time lag (seconds) per consumer group/topic: KafkaConsumerGroupStuck.
+        - name: EstimatedMaxTimeLag
+          statistics: [Maximum]
         - name: SumOffsetLag
           statistics: [Maximum]
         - name: EstimatedMaxTimeLag
