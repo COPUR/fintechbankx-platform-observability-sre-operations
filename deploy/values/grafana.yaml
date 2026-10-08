@@ -73,9 +73,11 @@ grafana.ini:
     client_id: svc-obs-grafana
     scopes: openid profile email roles
     use_pkce: true
-    # Realm roles: admin -> Admin; auditor/compliance_officer -> Viewer; others Viewer.
-    role_attribute_path: "contains(realm_access.roles[*], 'admin') && 'Admin' || 'Viewer'"
-    role_attribute_strict: false
+    # Matches client svc-obs-grafana in the identity repo, which only releases
+    # realm roles admin and auditor: admin -> Admin, auditor -> Viewer, anyone
+    # else is refused.
+    role_attribute_path: "contains(realm_access.roles[*], 'admin') && 'Admin' || contains(realm_access.roles[*], 'auditor') && 'Viewer' || ''"
+    role_attribute_strict: true
     allow_assign_grafana_admin: false
   unified_alerting:
     # Alerting is Prometheus + Alertmanager; Grafana only displays.
