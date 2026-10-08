@@ -1,61 +1,77 @@
-# Event publication health: transactional outbox backlog and age, send failures,
-# Kafka client lag.
+# Event publication health: transactional outbox age, send failures and parked
+# events, pending backlog, Kafka client lag.
 # Outbox metrics, the same in every service with a relay (loan, payment
 # initiation, request-to-pay, mandates, bulk, customer, risk, compliance,
 # consent, payee; retail, corporate and metadata only consume):
 #   outbox_oldest_pending_age_seconds  gauge, age of the oldest unpublished event
 #   outbox_send_failures_total         counter, tag exception = simple class name
-# with the common tag app = the service account. The owning squad is the
-# namespace (lending, payments, customer, risk, compliance, open-finance,
-# platform). Services also tag their metrics with squad (management.metrics.tags);
-# alerts carry label squad = that tag, or the namespace when a series has none.
-# The scrape config must never set a squad target label (it would replace the
-# service's own; scripts/validate/scrape_labels_check.py fails on it).
+#   outbox_parked_events_total         counter, tag exception; events the relay
+#                                      gave up on (never published without the squad)
+# Rules are keyed on service_id, the pod label fintechbankx.io/service-id that
+# the PodMonitor copies to every series (series without it are not evaluated,
+# like every other per-service rule). One threshold for every relay.
+# Routing: label squad = the service's own squad tag (management.metrics.tags),
+# or the namespace when a series has none. The scrape config must never set a
+# squad target label (it would replace the service's own;
+# scripts/validate/scrape_labels_check.py fails on it).
+# Counters are registered lazily by Micrometer (first failure / first park), so
+# increase() alone misses the first event of a new series: series younger than
+# the window count with their full value.
 # Pending-count gauges (loan_outbox_pending, payment_outbox_pending,
 # customer_outbox_pending, proposed outbox_pending_events) feed the backlog
-# warning only: a count alone cannot tell a ramp from a stuck relay.
+# warning only: a count alone cannot tell a ramp from a stuck relay. That
+# warning is suppressed while the same service's relay is stalled, so a stall
+# raises one alert, not two.
 groups:
   - name: fintechbankx-outbox
     rules:
       - record: service_id:outbox_pending_events:max
         expr: max by (namespace, service_id) ({__name__=~"(.+_)?outbox_pending(_events)?", service_id!=""})
+      - record: service_id:outbox_oldest_pending_age_seconds:max
+        expr: max by (namespace, squad, service_id) (outbox_oldest_pending_age_seconds{service_id!=""})
       - alert: OutboxBacklogGrowing
-        expr: service_id:outbox_pending_events:max > 100 and delta(service_id:outbox_pending_events:max[10m]) > 0
+        expr: |
+          service_id:outbox_pending_events:max > 100 and delta(service_id:outbox_pending_events:max[10m]) > 0
+            unless on (namespace, service_id) (service_id:outbox_oldest_pending_age_seconds:max > 900)
         for: 10m
         labels:
           severity: warning
         annotations:
           summary: "{{ $labels.service_id }} has {{ $value }} unpublished outbox events and the backlog is growing."
           runbook_url: "https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxBacklogGrowing.md"
-      - record: app:outbox_oldest_pending_age_seconds:max
-        expr: max by (namespace, squad, service_id, app) (outbox_oldest_pending_age_seconds)
       # Age, not count: a relay that keeps publishing during a ramp keeps the oldest
       # event seconds old; a stalled one lets it age one second per second.
-      # Warning after 5 minutes, critical (pages the squad) after 15 minutes; the
-      # critical twin inhibits the warning (same alertname, namespace, service_id).
       - alert: OutboxRelayStalled
-        expr: label_replace(label_replace(label_join(app:outbox_oldest_pending_age_seconds:max > 300, "squad_or_namespace", ";", "squad", "namespace"), "squad", "$1", "squad_or_namespace", ";?([^;]+).*"), "squad_or_namespace", "", "squad_or_namespace", ".*")
-        for: 5m
-        labels:
-          severity: warning
-        annotations: &outbox-stalled
-          summary: "{{ $labels.app }} (squad {{ $labels.squad }}) has an outbox event pending for {{ $value | humanizeDuration }}; domain events are not reaching Kafka."
-          description: "The oldest unpublished outbox event is older than 5 minutes (warning) / 15 minutes (critical). Downstream contexts are working on stale state."
-          runbook_url: "https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxRelayStalled.md"
-      - alert: OutboxRelayStalled
-        expr: label_replace(label_replace(label_join(app:outbox_oldest_pending_age_seconds:max > 900, "squad_or_namespace", ";", "squad", "namespace"), "squad", "$1", "squad_or_namespace", ";?([^;]+).*"), "squad_or_namespace", "", "squad_or_namespace", ".*")
+        expr: label_replace(label_replace(label_join(service_id:outbox_oldest_pending_age_seconds:max > 900, "squad_or_namespace", ";", "squad", "namespace"), "squad", "$1", "squad_or_namespace", ";?([^;]+).*"), "squad_or_namespace", "", "squad_or_namespace", ".*")
         for: 5m
         labels:
           severity: critical
-        annotations: *outbox-stalled
+        annotations:
+          summary: "{{ $labels.service_id }} (squad {{ $labels.squad }}) has an outbox event pending for {{ $value | humanizeDuration }}; domain events are not reaching Kafka."
+          description: "The oldest unpublished outbox event is older than 15 minutes. Downstream contexts are working on stale state."
+          runbook_url: "https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxRelayStalled.md"
       - alert: OutboxSendFailures
-        expr: label_replace(label_replace(label_join(sum by (namespace, squad, service_id, app, exception) (rate(outbox_send_failures_total[5m])) > 0, "squad_or_namespace", ";", "squad", "namespace"), "squad", "$1", "squad_or_namespace", ";?([^;]+).*"), "squad_or_namespace", "", "squad_or_namespace", ".*")
-        for: 10m
+        expr: |
+          label_replace(label_replace(label_join(sum by (namespace, squad, service_id, exception) (
+              (outbox_send_failures_total{service_id!=""} unless outbox_send_failures_total{service_id!=""} offset 10m)
+              or increase(outbox_send_failures_total{service_id!=""}[10m])
+            ) > 0, "squad_or_namespace", ";", "squad", "namespace"), "squad", "$1", "squad_or_namespace", ";?([^;]+).*"), "squad_or_namespace", "", "squad_or_namespace", ".*")
         labels:
           severity: warning
         annotations:
-          summary: '{{ $labels.app }} (squad {{ $labels.squad }}) outbox sends fail with {{ $labels.exception }} ({{ printf "%.2f" $value }}/s).'
+          summary: '{{ $labels.service_id }} (squad {{ $labels.squad }}) failed {{ printf "%.0f" $value }} outbox send(s) with {{ $labels.exception }} in the last 10 minutes.'
           runbook_url: "https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxSendFailures.md"
+      - alert: OutboxEventsParked
+        expr: |
+          label_replace(label_replace(label_join(sum by (namespace, squad, service_id, exception) (
+              (outbox_parked_events_total{service_id!=""} unless outbox_parked_events_total{service_id!=""} offset 15m)
+              or increase(outbox_parked_events_total{service_id!=""}[15m])
+            ) > 0, "squad_or_namespace", ";", "squad", "namespace"), "squad", "$1", "squad_or_namespace", ";?([^;]+).*"), "squad_or_namespace", "", "squad_or_namespace", ".*")
+        labels:
+          severity: warning
+        annotations:
+          summary: '{{ $labels.service_id }} (squad {{ $labels.squad }}) parked {{ printf "%.0f" $value }} outbox event(s) with {{ $labels.exception }} in the last 15 minutes; they stay unpublished until the squad replays or discards them.'
+          runbook_url: "https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxEventsParked.md"
   - name: fintechbankx-kafka-clients
     rules:
       # Micrometer KafkaClientMetrics (spring-kafka consumers). Replaces the monolith

@@ -71,14 +71,18 @@ Services may also ship their own PodMonitor/PrometheusRule; Prometheus selects t
 - Every alert carries `severity`, `summary` and `runbook_url` = `docs/runbooks/<alert>.md`
   ([index](../runbooks/README.md)); `scripts/rules/rules_tool.py check` enforces it.
 - PrometheusRule CRs are rendered into `deploy/kustomize/base/prometheus-rules/`; CI fails on drift.
-- Outbox and consumer alerts (`OutboxRelayStalled`: oldest pending event older than 300 s warning / 900 s
-  critical for 5 minutes; `OutboxSendFailures` per `exception`; `KafkaConsumerGroupStuck`: MSK
-  `EstimatedMaxTimeLag` of a `cg.*` group above 900 s for 5 minutes) use the metrics every relay service emits
-  (`outbox_oldest_pending_age_seconds`, `outbox_send_failures_total{exception}`, common tag `app` = service
-  account) and carry `squad` = the service's own `squad` metric tag, or its namespace when a series has none
+- Outbox and consumer alerts (`OutboxRelayStalled`: oldest pending event older than 900 s for 5 minutes,
+  critical, one threshold for every relay; `OutboxSendFailures`: any increase in 10 minutes, per `exception`,
+  warning; `OutboxEventsParked`: any parked event in 15 minutes, per `exception`, warning;
+  `KafkaConsumerGroupStuck`: MSK `EstimatedMaxTimeLag` of a `cg.*` group above 900 s for 5 minutes) use the
+  metrics every relay service emits (`outbox_oldest_pending_age_seconds`,
+  `outbox_send_failures_total{exception}`, `outbox_parked_events_total{exception}`), are keyed on `service_id`
+  (pod label `fintechbankx.io/service-id`) like the other per-service rules, count the first event of a lazily
+  registered counter, and carry `squad` = the service's own `squad` metric tag, or its namespace when a series has none
   (the scrape config never sets `squad`; `scripts/validate/scrape_labels_check.py` enforces it). Alertmanager still routes by severity only (critical to
   the SRE pager); routing on `squad` to per-squad receivers needs their PagerDuty routing keys (not yet
-  provisioned).
+  provisioned). `OutboxBacklogGrowing` is suppressed while the same service's relay is stalled. AMP remote
+  write keeps every raw series these alerts read (`scripts/validate/amp_keep_check.py`).
 
 ### Monolith rules: what was kept
 

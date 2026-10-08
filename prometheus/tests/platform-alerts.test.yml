@@ -102,80 +102,41 @@ tests:
         values: '5+10x30'
       - series: 'outbox_oldest_pending_age_seconds{namespace="lending",service_id="svc-ln-loan-lifecycle",app="loan-lifecycle-service",pod="l-1"}'
         values: '2 5 3 8 4 6 2 7 3 5 4 6 2 8 3 5 4 6 2 7 3 5 4 6 2 8 3 5 4 6 2'
-      # stuck relay: the oldest pending event ages one minute per minute
+      # stuck relay: the oldest pending event ages one minute per minute while
+      # the backlog grows (the backlog warning must not fire next to the page)
       - series: 'outbox_oldest_pending_age_seconds{namespace="payments",service_id="svc-pay-initiation-settlement",app="payment-initiation-settlement-service",pod="p-1"}'
         values: '0+60x30'
+      - series: 'payment_outbox_pending{namespace="payments",service_id="svc-pay-initiation-settlement",app="payment-initiation-settlement-service",pod="p-1"}'
+        values: '5+10x30'
       # same, from a service that tags its metrics with its squad: the tag wins
       # over the namespace (a risk service running in the platform namespace)
       - series: 'outbox_oldest_pending_age_seconds{namespace="platform",squad="risk",service_id="svc-rsk-decisioning",app="risk-decisioning-service",pod="r-1"}'
         values: '0+60x30'
     alert_rule_test:
-      - eval_time: 30m
+      # older than 900s from minute 16; pages after 5 more minutes, never earlier
+      - eval_time: 20m
+        alertname: OutboxRelayStalled
+        exp_alerts: []
+      - eval_time: 21m
         alertname: OutboxRelayStalled
         exp_alerts:
-          - exp_labels:
-              severity: warning
-              squad: payments
-              namespace: payments
-              service_id: svc-pay-initiation-settlement
-              app: payment-initiation-settlement-service
-            exp_annotations:
-              summary: payment-initiation-settlement-service (squad payments) has an outbox event pending for 30m 0s; domain events are not reaching Kafka.
-              description: The oldest unpublished outbox event is older than 5 minutes (warning) / 15 minutes (critical). Downstream contexts are working on stale state.
-              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxRelayStalled.md
           - exp_labels:
               severity: critical
               squad: payments
               namespace: payments
               service_id: svc-pay-initiation-settlement
-              app: payment-initiation-settlement-service
             exp_annotations:
-              summary: payment-initiation-settlement-service (squad payments) has an outbox event pending for 30m 0s; domain events are not reaching Kafka.
-              description: The oldest unpublished outbox event is older than 5 minutes (warning) / 15 minutes (critical). Downstream contexts are working on stale state.
-              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxRelayStalled.md
-          - exp_labels:
-              severity: warning
-              squad: risk
-              namespace: platform
-              service_id: svc-rsk-decisioning
-              app: risk-decisioning-service
-            exp_annotations:
-              summary: risk-decisioning-service (squad risk) has an outbox event pending for 30m 0s; domain events are not reaching Kafka.
-              description: The oldest unpublished outbox event is older than 5 minutes (warning) / 15 minutes (critical). Downstream contexts are working on stale state.
+              summary: svc-pay-initiation-settlement (squad payments) has an outbox event pending for 21m 0s; domain events are not reaching Kafka.
+              description: The oldest unpublished outbox event is older than 15 minutes. Downstream contexts are working on stale state.
               runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxRelayStalled.md
           - exp_labels:
               severity: critical
               squad: risk
               namespace: platform
               service_id: svc-rsk-decisioning
-              app: risk-decisioning-service
             exp_annotations:
-              summary: risk-decisioning-service (squad risk) has an outbox event pending for 30m 0s; domain events are not reaching Kafka.
-              description: The oldest unpublished outbox event is older than 5 minutes (warning) / 15 minutes (critical). Downstream contexts are working on stale state.
-              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxRelayStalled.md
-      # 15m old at 15m, critical needs 5 more minutes above 900s
-      - eval_time: 19m
-        alertname: OutboxRelayStalled
-        exp_alerts:
-          - exp_labels:
-              severity: warning
-              squad: payments
-              namespace: payments
-              service_id: svc-pay-initiation-settlement
-              app: payment-initiation-settlement-service
-            exp_annotations:
-              summary: payment-initiation-settlement-service (squad payments) has an outbox event pending for 19m 0s; domain events are not reaching Kafka.
-              description: The oldest unpublished outbox event is older than 5 minutes (warning) / 15 minutes (critical). Downstream contexts are working on stale state.
-              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxRelayStalled.md
-          - exp_labels:
-              severity: warning
-              squad: risk
-              namespace: platform
-              service_id: svc-rsk-decisioning
-              app: risk-decisioning-service
-            exp_annotations:
-              summary: risk-decisioning-service (squad risk) has an outbox event pending for 19m 0s; domain events are not reaching Kafka.
-              description: The oldest unpublished outbox event is older than 5 minutes (warning) / 15 minutes (critical). Downstream contexts are working on stale state.
+              summary: svc-rsk-decisioning (squad risk) has an outbox event pending for 21m 0s; domain events are not reaching Kafka.
+              description: The oldest unpublished outbox event is older than 15 minutes. Downstream contexts are working on stale state.
               runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxRelayStalled.md
       - eval_time: 30m
         alertname: OutboxBacklogGrowing
@@ -188,16 +149,20 @@ tests:
               summary: svc-ln-loan-lifecycle has 305 unpublished outbox events and the backlog is growing.
               runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxBacklogGrowing.md
 
-  - name: outbox send failures warn per exception
+  - name: any outbox send failure warns the owning squad, per exception
     interval: 1m
     input_series:
       - series: 'outbox_send_failures_total{namespace="customer",service_id="svc-cus-profile-kyc",app="customer-profile-kyc-service",pod="c-1",exception="TimeoutException"}'
         values: '0+3x20'
       - series: 'outbox_send_failures_total{namespace="customer",service_id="svc-cus-profile-kyc",app="customer-profile-kyc-service",pod="c-2",exception="TimeoutException"}'
         values: '0+3x20'
-      # failed once, then recovered: no alert
+      # failed once at minute 1, nothing since: no alert at minute 20
       - series: 'outbox_send_failures_total{namespace="customer",service_id="svc-cus-profile-kyc",app="customer-profile-kyc-service",pod="c-1",exception="RecordTooLargeException"}'
         values: '0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1'
+      # counter registered on its first failure (Micrometer creates tagged
+      # counters lazily): the first sample is already 1 and must still alert
+      - series: 'outbox_send_failures_total{namespace="customer",squad="customer",service_id="svc-cus-profile-kyc",app="customer-profile-kyc-service",pod="c-2",exception="SSLHandshakeException"}'
+        values: '_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 1 1 1'
     alert_rule_test:
       - eval_time: 20m
         alertname: OutboxSendFailures
@@ -207,11 +172,79 @@ tests:
               squad: customer
               namespace: customer
               service_id: svc-cus-profile-kyc
-              app: customer-profile-kyc-service
               exception: TimeoutException
             exp_annotations:
-              summary: customer-profile-kyc-service (squad customer) outbox sends fail with TimeoutException (0.10/s).
+              summary: svc-cus-profile-kyc (squad customer) failed 60 outbox send(s) with TimeoutException in the last 10 minutes.
               runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxSendFailures.md
+          - exp_labels:
+              severity: warning
+              squad: customer
+              namespace: customer
+              service_id: svc-cus-profile-kyc
+              exception: SSLHandshakeException
+            exp_annotations:
+              summary: svc-cus-profile-kyc (squad customer) failed 1 outbox send(s) with SSLHandshakeException in the last 10 minutes.
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxSendFailures.md
+
+  - name: any parked outbox event alerts the owning squad
+    interval: 1m
+    input_series:
+      # one event parked at minute 3 (squad from the metric tag)
+      - series: 'outbox_parked_events_total{namespace="payments",squad="payments",service_id="svc-pay-initiation-settlement",app="payment-initiation-settlement-service",pod="p-1",exception="RecordTooLargeException"}'
+        values: '0 0 0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1'
+      # counter registered on the first park at minute 10 (first sample already
+      # 1), a second park at minute 13 (squad from the namespace)
+      - series: 'outbox_parked_events_total{namespace="lending",service_id="svc-ln-loan-lifecycle",app="loan-lifecycle-service",pod="l-2",exception="SerializationException"}'
+        values: '_ _ _ _ _ _ _ _ _ _ 1 1 1 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2'
+      # never parks
+      - series: 'outbox_parked_events_total{namespace="customer",squad="customer",service_id="svc-cus-profile-kyc",app="customer-profile-kyc-service",pod="c-1",exception="TimeoutException"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: OutboxEventsParked
+        exp_alerts:
+          - exp_labels: &parked-payments
+              severity: warning
+              squad: payments
+              namespace: payments
+              service_id: svc-pay-initiation-settlement
+              exception: RecordTooLargeException
+            exp_annotations:
+              summary: svc-pay-initiation-settlement (squad payments) parked 1 outbox event(s) with RecordTooLargeException in the last 15 minutes; they stay unpublished until the squad replays or discards them.
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxEventsParked.md
+      - eval_time: 10m
+        alertname: OutboxEventsParked
+        exp_alerts:
+          - exp_labels: *parked-payments
+            exp_annotations:
+              summary: svc-pay-initiation-settlement (squad payments) parked 1 outbox event(s) with RecordTooLargeException in the last 15 minutes; they stay unpublished until the squad replays or discards them.
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxEventsParked.md
+          - exp_labels: &parked-lending
+              severity: warning
+              squad: lending
+              namespace: lending
+              service_id: svc-ln-loan-lifecycle
+              exception: SerializationException
+            exp_annotations:
+              summary: svc-ln-loan-lifecycle (squad lending) parked 1 outbox event(s) with SerializationException in the last 15 minutes; they stay unpublished until the squad replays or discards them.
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxEventsParked.md
+      - eval_time: 19m
+        alertname: OutboxEventsParked
+        exp_alerts:
+          - exp_labels: *parked-lending
+            exp_annotations:
+              summary: svc-ln-loan-lifecycle (squad lending) parked 2 outbox event(s) with SerializationException in the last 15 minutes; they stay unpublished until the squad replays or discards them.
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxEventsParked.md
+      - eval_time: 26m
+        alertname: OutboxEventsParked
+        exp_alerts:
+          - exp_labels: *parked-lending
+            exp_annotations:
+              summary: svc-ln-loan-lifecycle (squad lending) parked 1 outbox event(s) with SerializationException in the last 15 minutes; they stay unpublished until the squad replays or discards them.
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxEventsParked.md
+      - eval_time: 29m
+        alertname: OutboxEventsParked
+        exp_alerts: []
 
   - name: a consumer group stuck on a partition pages the squad of the consuming service
     interval: 1m

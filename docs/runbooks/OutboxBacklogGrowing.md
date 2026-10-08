@@ -5,6 +5,8 @@ Severity: warning. Source rule: see `prometheus/rules/` (search for `alert: Outb
 ## Meaning
 
 More than 100 domain events sit in the service's transactional outbox and the backlog grew over the last 10 minutes.
+Not raised while the same service's oldest pending event is older than 900 s: OutboxRelayStalled pages then
+instead, so a stalled relay raises one alert, not two.
 
 ## Impact
 
