@@ -12,6 +12,10 @@
 # on the rendered agent and gateway collector configs. Set CHARTS_DIR to a directory
 # holding the unpacked charts (kube-prometheus-stack/, loki/, ...) to render
 # offline with `helm template` instead of fetching from the chart repositories.
+# The Grafana SSO check (scripts/validate/grafana_oauth_check.py) compares the
+# rendered [auth.generic_oauth] with client svc-obs-grafana; set
+# FBX_IDENTITY_REALM to the identity repo's realm/fintechbankx-realm.json to
+# check against the realm itself instead of the pinned contract.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "${ROOT}"
@@ -88,6 +92,10 @@ charts() {
     fi
     step "kubeconform rendered charts (${env})"
     find "${OUT}/charts-${env}" -name '*.yaml' -print0 | grep -zv 'relay.yaml$' | xargs -0 kubeconform "${KUBECONFORM_ARGS[@]}"
+    step "Grafana SSO: requested scopes and role claim match client svc-obs-grafana (${env})"
+    grafana_rendered="${OUT}/charts-${env}/grafana"
+    [ -e "${grafana_rendered}" ] || grafana_rendered="${grafana_rendered}.yaml"
+    python3 scripts/validate/grafana_oauth_check.py --chart "${grafana_rendered}"
     if have otelcol-contrib; then
       step "otelcol-contrib validate (${env})"
       python3 - "${OUT}/charts-${env}" <<'PY'

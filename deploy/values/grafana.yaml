@@ -71,11 +71,16 @@ grafana.ini:
     enabled: true
     name: FinTechBankX SSO
     client_id: svc-obs-grafana
-    scopes: openid profile email roles
+    # Only scopes client svc-obs-grafana has in the identity realm (default
+    # scopes basic, web-origins, acr, profile, email; no `roles` scope):
+    # Keycloak refuses any other requested scope with invalid_scope.
+    scopes: openid profile email
     use_pkce: true
-    # Matches client svc-obs-grafana in the identity repo, which only releases
-    # realm roles admin and auditor: admin -> Admin, auditor -> Viewer, anyone
-    # else is refused.
+    # Realm roles come from the client's own mapper realm-roles-userinfo as
+    # claim realm_access.roles (ID token, access token, userinfo), not from a
+    # scope. The client only releases realm roles admin and auditor
+    # (scope mapping): admin -> Admin, auditor -> Viewer, anyone else is
+    # refused. Checked by scripts/validate/grafana_oauth_check.py.
     role_attribute_path: "contains(realm_access.roles[*], 'admin') && 'Admin' || contains(realm_access.roles[*], 'auditor') && 'Viewer' || ''"
     role_attribute_strict: true
     allow_assign_grafana_admin: false
