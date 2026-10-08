@@ -5,15 +5,16 @@ Takes the agent and gateway collector configs as rendered by the charts
 (validate-all.sh charts writes them to build/validate/charts-<env>/*.relay.yaml),
 keeps only their privacy processors (types attributes, transform, redaction) in
 pipeline order, runs them in one otelcol-contrib on loopback and sends the
-synthetic spans and logs in scripts/validate/testdata/otel-privacy/. Three paths
+synthetic spans, logs and metrics in scripts/validate/testdata/otel-privacy/. Three paths
 are checked against expected.json:
 
   agent    fixtures -> agent privacy processors          (normal path)
   gateway  fixtures -> gateway privacy processors        (apps that bypass the agent)
   chain    agent output -> gateway privacy processors    (masking is idempotent)
 
-Span names, span attributes, span event attributes, log bodies and log
-attributes are compared.
+Span names, span attributes, span event attributes, log bodies, log
+attributes, metric datapoint attributes and, where expected.json lists them,
+resource attributes are compared.
 
 It also fails when
   - the agent and gateway define a privacy processor of the same name with
@@ -51,7 +52,7 @@ import yaml
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 FIXTURES = os.path.join(ROOT, "scripts", "validate", "testdata", "otel-privacy")
 PRIVACY_TYPES = {"attributes", "transform", "redaction"}
-SIGNALS = {"traces": "spans.json", "logs": "logs.json"}
+SIGNALS = {"traces": "spans.json", "logs": "logs.json", "metrics": "metrics.json"}
 PATHS = ("agent", "gateway", "chain")
 
 
@@ -162,20 +163,29 @@ def attrs(items):
 
 
 def collect(lines):
-    spans, logs = {}, {}
+    spans, logs, metrics = {}, {}, {}
     for line in lines:
         doc = json.loads(line)
         for rs in doc.get("resourceSpans") or []:
+            res = attrs((rs.get("resource") or {}).get("attributes"))
             for ss in rs.get("scopeSpans") or []:
                 for s in ss.get("spans") or []:
-                    spans[s["spanId"]] = {"name": s["name"], "attributes": attrs(s.get("attributes")),
+                    spans[s["spanId"]] = {"name": s["name"], "attributes": attrs(s.get("attributes")), "resource": res,
                                           "events": {e["name"]: attrs(e.get("attributes")) for e in s.get("events") or []}}
         for rl in doc.get("resourceLogs") or []:
+            res = attrs((rl.get("resource") or {}).get("attributes"))
             for sl in rl.get("scopeLogs") or []:
                 for r in sl.get("logRecords") or []:
                     a = attrs(r.get("attributes"))
-                    logs[a.get("fbx.test.case", "?")] = {"body": any_value(r.get("body") or {}), "attributes": a}
-    return spans, logs
+                    logs[a.get("fbx.test.case", "?")] = {"body": any_value(r.get("body") or {}), "attributes": a,
+                                                         "resource": res}
+        for rm in doc.get("resourceMetrics") or []:
+            res = attrs((rm.get("resource") or {}).get("attributes"))
+            for sm in rm.get("scopeMetrics") or []:
+                for m in sm.get("metrics") or []:
+                    dps = (m.get("gauge") or m.get("sum") or {}).get("dataPoints") or [{}]
+                    metrics[m["name"]] = {"attributes": attrs(dps[0].get("attributes")), "resource": res}
+    return spans, logs, metrics
 
 
 def compare_attrs(where, got_val, exp_val, failures):
@@ -199,7 +209,7 @@ def compare(path, kind, got, want, failures):
             continue
         for field, exp_val in exp.items():
             got_val = got[key][field]
-            if field == "attributes":
+            if field in ("attributes", "resource"):
                 checks += compare_attrs(f"[{path}] {kind} {key}", got_val, exp_val, failures)
             elif field == "events":
                 for ev in sorted(set(exp_val) | set(got_val)):
@@ -217,17 +227,22 @@ def compare(path, kind, got, want, failures):
 
 def expand_key_pattern(pattern):
     """Every key a delete pattern spells out, if it is built only from literals,
-    escaped dots and (a|b) groups between ^ and $; otherwise None."""
-    m = re.fullmatch(r"\^(.*)\$", pattern)
+    escaped dots, (a|b) groups and optional (a|b)? groups between ^ and $, with an
+    optional leading (?i); otherwise None."""
+    m = re.fullmatch(r"(?:\(\?i\))?\^(.*)\$", pattern)
     if not m:
         return None
     body = m.group(1)
-    tokens = re.findall(r"\([A-Za-z0-9_|\\.-]*\)|(?:\\\.|[A-Za-z0-9_-])+", body)
+    tokens = re.findall(r"\([A-Za-z0-9_|\\.-]*\)\??|(?:\\\.|[A-Za-z0-9_-])+", body)
     if "".join(tokens) != body:
         return None
     parts = []
     for tok in tokens:
-        alts = tok[1:-1].split("|") if tok.startswith("(") else [tok]
+        if tok.startswith("("):
+            optional = tok.endswith("?")
+            alts = tok[1:-2 if optional else -1].split("|") + ([""] if optional else [])
+        else:
+            alts = [tok]
         parts.append([a.replace("\\.", ".") for a in alts])
     keys = ["".join(c) for c in itertools.product(*parts)]
     return keys if all(re.fullmatch(pattern, k) for k in keys) else None
@@ -272,10 +287,11 @@ def deleted_key_coverage(agent, fixtures, failures):
                         if not any(re.fullmatch(label, k) or re.search(label, k) for k in span_keys | log_keys):
                             failures.append(f"[coverage] {name} delete pattern {label}: no fixture attribute matches it")
                         continue
+                fold = (lambda x: x.lower()) if label and label.startswith("(?i)") else (lambda x: x)
                 for k in keys:
                     for kind, have in (("span", span_keys), ("log", log_keys)):
                         checks += 1
-                        if k not in have:
+                        if fold(k) not in {fold(h) for h in have}:
                             failures.append(f"[coverage] {name} deletes {k} ({label}): no {kind} fixture attribute {k}")
     return checks
 
@@ -300,7 +316,7 @@ def mutants(agent):
                 edits.append((f"{name} action {action.get('key') or action.get('pattern')}",
                               lambda c, i=i: c["actions"].pop(i)))
         elif name.startswith("transform"):
-            for block in ("trace_statements", "log_statements"):
+            for block in ("trace_statements", "log_statements", "metric_statements"):
                 for bi, ctx in enumerate(cfg.get(block) or []):
                     for si, stmt in enumerate(ctx.get("statements") or []):
                         edits.append((f"{name} {ctx.get('context')}: {stmt}",
@@ -354,10 +370,11 @@ def run_mutants(agent, args, want):
             lines = []
             for sig in SIGNALS:
                 lines += read_lines(os.path.join(workdir, f"{sig}-m{i}.json"))
-            spans, logs = collect(lines)
+            spans, logs, metrics = collect(lines)
             fails = []
             compare("mutant", "span", spans, want["spans"], fails)
             compare("mutant", "log", logs, want["logs"], fails)
+            compare("mutant", "metric", metrics, want["metrics"], fails)
             if not fails:
                 survivors.append(label)
     finally:
@@ -430,9 +447,10 @@ def main():
         for sig in SIGNALS:
             p = os.path.join(args.workdir, f"{sig}-{path}.json")
             lines += open(p).read().splitlines() if os.path.exists(p) else []
-        spans, logs = collect([line for line in lines if line.strip()])
+        spans, logs, metrics = collect([line for line in lines if line.strip()])
         checks += compare(path, "span", spans, want["spans"], failures)
         checks += compare(path, "log", logs, want["logs"], failures)
+        checks += compare(path, "metric", metrics, want["metrics"], failures)
 
     checks += coverage
     mutant_note = ""

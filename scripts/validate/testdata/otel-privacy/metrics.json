@@ -1,0 +1,83 @@
+{
+ "resourceMetrics": [
+  {
+   "resource": {
+    "attributes": [
+     {
+      "key": "service.name",
+      "value": {
+       "stringValue": "svc-pay-initiation-settlement"
+      }
+     },
+     {
+      "key": "k8s.namespace.name",
+      "value": {
+       "stringValue": "payments"
+      }
+     },
+     {
+      "key": "enduser.id",
+      "value": {
+       "stringValue": "CUST-0A1B2C3D"
+      }
+     },
+     {
+      "key": "customer.id",
+      "value": {
+       "stringValue": "CUST-0A1B2C3D"
+      }
+     },
+     {
+      "key": "fbx.tenant.note",
+      "value": {
+       "stringValue": "free text"
+      }
+     }
+    ]
+   },
+   "scopeMetrics": [
+    {
+     "metrics": [
+      {
+       "name": "fbx_test_requests",
+       "gauge": {
+        "dataPoints": [
+         {
+          "timeUnixNano": "1791441431000000000",
+          "asDouble": 1,
+          "attributes": [
+           {
+            "key": "status",
+            "value": {
+             "stringValue": "ok"
+            }
+           },
+           {
+            "key": "customer_id",
+            "value": {
+             "stringValue": "CUST-0A1B2C3D"
+            }
+           },
+           {
+            "key": "url.path",
+            "value": {
+             "stringValue": "/api/v1/customers/123"
+            }
+           },
+           {
+            "key": "enduser.id",
+            "value": {
+             "stringValue": "u-1"
+            }
+           }
+          ]
+         }
+        ]
+       }
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}
