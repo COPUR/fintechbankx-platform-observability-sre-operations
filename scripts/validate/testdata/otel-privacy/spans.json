@@ -1,0 +1,19 @@
+{"resourceSpans":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"svc-cus-profile-kyc"}}]},"scopeSpans":[{"spans":[
+{"traceId":"5b8efff798038103d269b633813fc60c","spanId":"eee19b7ec3c1b174","name":"GET /api/v1/customers/CUST-0A1B2C3D/accounts/123456","kind":2,"startTimeUnixNano":"1791441431000000000","endTimeUnixNano":"1791441431100000000","attributes":[
+ {"key":"http.route","value":{"stringValue":"/api/v1/customers/{customerId}/accounts/{accountId}"}},
+ {"key":"url.path","value":{"stringValue":"/api/v1/customers/CUST-0A1B2C3D/accounts/123456/transactions/987"}},
+ {"key":"http.target","value":{"stringValue":"/api/v1/consents/0f8fad5b-d9cb-469f-a165-70867728950e?email=jane.doe@example.test"}},
+ {"key":"url.full","value":{"stringValue":"https://api.example.test:8443/api/v1/customers/00012345/cards?pan=4111111111111111"}},
+ {"key":"http.url","value":{"stringValue":"https://api.example.test/api/v1/statements?from=2026-01-01&iban=GB82WEST12345698765432"}},
+ {"key":"url.query","value":{"stringValue":"iban=GB82WEST12345698765432"}},
+ {"key":"db.statement","value":{"stringValue":"select * from customer where customer_id='CUST-0A1B2C3D' and amount > 100.50 limit 10"}},
+ {"key":"db.query.text","value":{"stringValue":"update account set iban = 'GB82 WEST 1234 5698 7654 32' where id = 42"}},
+ {"key":"fbx.note","value":{"stringValue":"payer GB82WEST12345698765432 card 4111-1111-1111-1111 mail jane.doe@example.test"}},
+ {"key":"fbx.customers","value":{"stringValue":"legacy CUST-00012345 lower CUST-0a1b2c3d"}},
+ {"key":"customer.id","value":{"stringValue":"CUST-0A1B2C3D"}},
+ {"key":"fbx.correlation_id","value":{"stringValue":"0f8fad5b-d9cb-469f-a165-70867728950e"}},
+ {"key":"event.time","value":{"stringValue":"1791441431000 2026-10-08T11:24:48Z"}}]},
+{"traceId":"5b8efff798038103d269b633813fc60c","spanId":"eee19b7ec3c1b175","parentSpanId":"eee19b7ec3c1b174","name":"POST /api/v1/payments/0F8FAD5B-D9CB-469F-A165-70867728950E","kind":3,"startTimeUnixNano":"1791441431010000000","endTimeUnixNano":"1791441431090000000","attributes":[
+ {"key":"http.route","value":{"stringValue":"/api/v1/payments/{paymentId}"}},
+ {"key":"url.path","value":{"stringValue":"/api/v1/payments/0F8FAD5B-D9CB-469F-A165-70867728950E"}},
+ {"key":"http.response.status_code","value":{"intValue":"201"}}]}]}]}]}

@@ -1,0 +1,48 @@
+{
+  "spans": {
+    "eee19b7ec3c1b174": {
+      "name": "GET /api/v1/customers/{customer_id}/accounts/{id}",
+      "attributes": {
+        "http.route": "/api/v1/customers/{customerId}/accounts/{accountId}",
+        "url.path": "/api/v1/customers/{customer_id}/accounts/{id}/transactions/{id}",
+        "http.target": "/api/v1/consents/{uuid}?{query}",
+        "url.full": "https://api.example.test:8443/api/v1/customers/{id}/cards?{query}",
+        "http.url": "https://api.example.test/api/v1/statements?{query}",
+        "url.query": "{query}",
+        "db.statement": "select * from customer where customer_id='?' and amount > ? limit ?",
+        "db.query.text": "update account set iban = '?' where id = ?",
+        "fbx.note": "payer {iban} card {pan} mail {email}",
+        "fbx.customers": "legacy {customer_id} lower {customer_id}",
+        "fbx.correlation_id": "0f8fad5b-d9cb-469f-a165-70867728950e",
+        "event.time": "1791441431000 2026-10-08T11:24:48Z"
+      }
+    },
+    "eee19b7ec3c1b175": {
+      "name": "POST /api/v1/payments/{uuid}",
+      "attributes": {
+        "http.route": "/api/v1/payments/{paymentId}",
+        "url.path": "/api/v1/payments/{uuid}",
+        "http.response.status_code": 201
+      }
+    }
+  },
+  "logs": {
+    "string-body": {
+      "body": "2026-10-08 11:24:48 INFO GET /api/v1/customers/{customer_id}/accounts/{id} user={uuid} mail={email} iban={iban} pan={pan} took 1791441431000ms port 8443",
+      "attributes": {
+        "fbx.test.case": "string-body",
+        "customer": "{customer_id}",
+        "fbx.correlation_id": "0f8fad5b-d9cb-469f-a165-70867728950e"
+      }
+    },
+    "map-body": {
+      "body": {"msg": "structured {customer_id}", "payer": "{iban}", "card": "{pan}", "mail": "{email}"},
+      "attributes": {
+        "fbx.test.case": "map-body",
+        "payer.account": "{iban}",
+        "card.number": "{pan}",
+        "contact": "{email}"
+      }
+    }
+  }
+}

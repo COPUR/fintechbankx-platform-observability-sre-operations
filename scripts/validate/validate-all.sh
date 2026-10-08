@@ -7,7 +7,9 @@
 #   promtool 2.54.1, amtool 0.27.0, sloth 0.11.0, yace 0.61.2, otelcol-contrib 0.111.0,
 #   loki 3.1.1, tempo 2.6.0,
 #   helm 3.16, helmfile 0.169.1, kustomize 5.x, kubeconform 0.6.x, python3 + PyYAML.
-# charts: renders the helmfile per environment. Set CHARTS_DIR to a directory
+# charts: renders the helmfile per environment, validates the collector, Loki and
+# Tempo configs and runs the telemetry redaction test (scripts/validate/otel_privacy_test.py)
+# on the rendered agent and gateway collector configs. Set CHARTS_DIR to a directory
 # holding the unpacked charts (kube-prometheus-stack/, loki/, ...) to render
 # offline with `helm template` instead of fetching from the chart repositories.
 set -euo pipefail
@@ -108,8 +110,13 @@ PY
           MY_POD_IP=127.0.0.1 K8S_NODE_NAME=validate K8S_CLUSTER_NAME=validate otelcol-contrib validate --config="${cfg}"
         echo "valid: $(basename "${cfg}")"
       done
+      step "telemetry redaction test: synthetic spans and logs through the privacy processors (${env})"
+      python3 scripts/validate/otel_privacy_test.py \
+        --agent "${OUT}/charts-${env}/otel-collector-agent.relay.yaml" \
+        --gateway "${OUT}/charts-${env}/otel-gateway.relay.yaml" \
+        --workdir "${OUT}/otel-privacy-${env}"
     else
-      echo "otelcol-contrib not on PATH: skipping collector config validation"
+      echo "otelcol-contrib not on PATH: skipping collector config validation and the telemetry redaction test"
     fi
     python3 - "${OUT}/charts-${env}" <<'PY'
 import glob, os, sys, yaml

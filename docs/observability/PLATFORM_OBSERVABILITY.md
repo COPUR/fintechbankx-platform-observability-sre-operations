@@ -7,8 +7,8 @@ applied to a cluster from this repository. Owner: Observability and SRE Squad (P
 
 | Component | Release / manifest | Shape |
 |---|---|---|
-| OTel Collector agent | `otel-collector` (opentelemetry-collector 0.108.0, contrib 0.111.0) | DaemonSet; Service `otel-collector` on 4317 (gRPC) / 4318 (HTTP), `internalTrafficPolicy: Local`; k8s attributes, privacy processor, `/var/log/pods` tailing |
-| OTel Collector gateway | `otel-gateway` (same chart) | Deployment 3-9 replicas (HPA), PDB minAvailable 2, zone spread; headless Service; tail sampling; exports to Tempo, Loki (OTLP), Prometheus remote write (AMP SigV4 overlay) |
+| OTel Collector agent | `otel-collector` (opentelemetry-collector 0.108.0, contrib 0.111.0) | DaemonSet; Service `otel-collector` on 4317 (gRPC) / 4318 (HTTP), `internalTrafficPolicy: Local`; k8s attributes, privacy processors (`attributes/privacy`, `transform/privacy`, see [Telemetry redaction](#telemetry-redaction-proposed)), `/var/log/pods` tailing |
+| OTel Collector gateway | `otel-gateway` (same chart) | Deployment 3-9 replicas (HPA), PDB minAvailable 2, zone spread; headless Service; the same privacy processors as the agent (defence in depth); tail sampling; exports to Tempo, Loki (OTLP), Prometheus remote write (AMP SigV4 overlay) |
 | Prometheus | `kube-prometheus-stack` 65.1.1 (operator v0.77.1, Prometheus v2.54.1) | 2 replicas, hard anti-affinity, zone spread, 15d / 45 GB retention on gp3 (env-specific), remote-write receiver on; AMP remote_write via IRSA as overlay |
 | Alertmanager | same release (v0.27.0) | 3 replicas, zone spread, PDB 2; receivers read from mounted secret files |
 | Tempo | `tempo` (tempo-distributed 1.18.2, Tempo 2.6.0) | distributor 3, ingester 3 (RF 3, gp3 WAL), querier 2, query-frontend 2, metrics-generator 2 (service graph, span metrics); S3 via IRSA |
@@ -118,6 +118,67 @@ Secrets Manager entries (synced by ExternalSecrets): `<env>/observability/grafan
 `<env>/observability-grafana/oidc-client` (property `client_secret`), `<env>/observability/alertmanager-receivers`
 (`slack-webhook-url`, `pagerduty-routing-key`, `deadman-webhook-url`), `<env>/observability/grafana-db`
 (staging, prod; `GF_DATABASE_*`).
+
+## Telemetry redaction (Proposed)
+
+Customer identifiers, UUIDs, e-mail addresses, IBANs and card-like numbers must not reach Loki or Tempo. Two
+processors run in the **traces** and **logs** pipelines of the agent
+([`otel-collector-agent.yaml`](../../deploy/values/otel-collector-agent.yaml), after `k8sattributes`) and, as
+defence in depth for clients that send OTLP to the gateway directly, of the gateway
+([`otel-collector-gateway.yaml`](../../deploy/values/otel-collector-gateway.yaml), before `tail_sampling`).
+Both files carry identical copies; the redaction test fails if they drift.
+
+1. `attributes/privacy` deletes the keys `customer.id`, `customer_id`, `account.id`, `account_id`, `iban`,
+   `national_identity_number`, `payment.id`, `payment_id`, `http.request.header.authorization`,
+   `http.request.header.dpop`.
+2. `transform/privacy` (OTTL, `error_mode: ignore`) masks values in place:
+
+| Value | Pattern (OTTL regex) | Replaced by | Applied to |
+|---|---|---|---|
+| Customer id: `CUST-` + 8 hex characters (covers the legacy `CUST-` + 8 digits) | `\bCUST-[0-9A-Fa-f]{8}\b` | `{customer_id}` | span name, `url.path`, `http.target`, `url.full`, every span attribute, log string body, top-level values of a map body, every log attribute |
+| UUID (any case) | `(?i)\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b` | `{uuid}` | span name, `url.path`, `http.target`, `url.full`, log string body |
+| Numeric path segment | `/\d+\b` (log body: `/\d{3,}\b`; `url.full` keeps the character before the slash so the port survives) | `/{id}` | span name, `url.path`, `http.target`, `url.full`, log string body |
+| Query string | `\?.*$` / whole value | `?{query}` / `{query}` | `http.target`, `url.full`, `http.url`; `url.query` is set to `{query}` |
+| SQL literals | `'(?:[^']\|'')*'` and `\b\d+(?:\.\d+)?\b` | `'?'` and `?` | `db.statement`, `db.query.text` |
+| E-mail | `[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}` | `{email}` | every span attribute, log string body, top-level values of a map body, every log attribute |
+| IBAN-like | `\b[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]){11,30}\b` | `{iban}` | same as e-mail |
+| Card-like number (13-19 digits, first digit 3-6, optional space or dash groups) | `\b[3-6]\d{3}(?:[ -]?\d{4}){2}[ -]?\d{1,7}\b` | `{pan}` | same as e-mail |
+
+`http.route` is never rewritten: it is already a template and is what dashboards and span metrics group by. The
+catch-all patterns cannot match a route template, and the test asserts it is unchanged. Correlation ids such as
+`x-fapi-interaction-id` stay readable because UUIDs are only masked in paths, span names and string log bodies.
+
+Writing rules: the chart passes `config` through `tpl`, so never use double braces in a statement, and write regex
+capture groups as `$${1}` (the collector reads `${...}` as an environment variable and refuses to start).
+
+**Test.** [`scripts/validate/otel_privacy_test.py`](../../scripts/validate/otel_privacy_test.py) runs as part of
+`scripts/validate/validate-all.sh charts` for every environment (CI job `obs/manifests`). It takes the agent and
+gateway configs **as rendered by the charts**, keeps their `attributes`, `transform` and `redaction` processors in
+pipeline order, runs them in otelcol-contrib 0.111.0 on loopback and sends the synthetic spans and logs in
+[`scripts/validate/testdata/otel-privacy/`](../../scripts/validate/testdata/otel-privacy). It compares every span
+name, span attribute, log body and log attribute with `expected.json` on three paths: agent, gateway direct, and
+agent output re-sent through the gateway (masking must be idempotent). Adding a pattern means adding a fixture
+value and its expected output.
+
+**Residual risks (not covered by these processors):**
+
+- **Metrics are not masked.** Neither collector has a privacy processor in its metrics pipeline, and Prometheus
+  scrapes service pods directly. An identifier placed in a metric label or resource attribute reaches Prometheus
+  and AMP. This is controlled at the source (Micrometer tags, Istio telemetry) and by review, not by the collector.
+- **Nested map log bodies are masked one level deep.** `replace_all_patterns` on a map body rewrites only its
+  top-level string values; nested maps, arrays and non-string values pass through unchanged. String bodies (the
+  usual case for `/var/log/pods` lines) are masked in full.
+- **Not covered by any rule:** resource attributes, span events (for example `exception.message` and
+  `exception.stacktrace`), span links, and instrumentation-scope attributes.
+- Pattern limits: customer ids in any other format are masked only where they form a numeric path segment.
+  UUIDs in attributes other than URLs are kept on purpose. In `http.url` only the query string is removed.
+  SQL masking covers single-quoted strings and numbers, not double-quoted or hex literals.
+- False positives over-redact rather than leak. There is no Luhn or mod-97 check, so any matching number or
+  uppercase token is masked.
+- `error_mode: ignore` skips a failing statement (the collector logs the error) and lets the record through with
+  that statement unapplied.
+- This is masking in transit only. Application stdout, pod log files on the node and data already stored in Loki
+  and Tempo before the change keep the raw values until their retention expires.
 
 ## Resilience drills
 

@@ -69,5 +69,5 @@ jobs:
       - name: Kustomize overlays and YACE config (kubeconform, strict)
         run: scripts/validate/validate-all.sh manifests
 
-      - name: Render helmfile per environment (kubeconform, collector/Loki/Tempo config checks)
+      - name: Render helmfile per environment (kubeconform, collector/Loki/Tempo config checks, telemetry redaction test)
         run: scripts/validate/validate-all.sh charts

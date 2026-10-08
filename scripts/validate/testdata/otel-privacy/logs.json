@@ -1,0 +1,15 @@
+{"resourceLogs":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"svc-cus-profile-kyc"}}]},"scopeLogs":[{"logRecords":[
+{"timeUnixNano":"1791441431000000000","body":{"stringValue":"2026-10-08 11:24:48 INFO GET /api/v1/customers/CUST-0A1B2C3D/accounts/123456 user=0f8fad5b-d9cb-469f-a165-70867728950e mail=jane.doe@example.test iban=GB82WEST12345698765432 pan=4111 1111 1111 1111 took 1791441431000ms port 8443"},"attributes":[
+ {"key":"fbx.test.case","value":{"stringValue":"string-body"}},
+ {"key":"customer","value":{"stringValue":"CUST-00012345"}},
+ {"key":"fbx.correlation_id","value":{"stringValue":"0f8fad5b-d9cb-469f-a165-70867728950e"}}]},
+{"timeUnixNano":"1791441431000000000","body":{"kvlistValue":{"values":[
+ {"key":"msg","value":{"stringValue":"structured CUST-0A1B2C3D"}},
+ {"key":"payer","value":{"stringValue":"GB82WEST12345698765432"}},
+ {"key":"card","value":{"stringValue":"5500 0000 0000 0004"}},
+ {"key":"mail","value":{"stringValue":"jane.doe@example.test"}}]}},"attributes":[
+ {"key":"fbx.test.case","value":{"stringValue":"map-body"}},
+ {"key":"payer.account","value":{"stringValue":"GB82 WEST 1234 5698 7654 32"}},
+ {"key":"card.number","value":{"stringValue":"4111111111111111"}},
+ {"key":"contact","value":{"stringValue":"a.b@example.test"}},
+ {"key":"customer_id","value":{"stringValue":"0f8fad5b-d9cb-469f-a165-70867728950e"}}]}]}]}]}
