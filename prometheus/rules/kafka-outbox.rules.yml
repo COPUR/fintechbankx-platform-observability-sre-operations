@@ -1,18 +1,25 @@
 # Event publication health: transactional outbox age, send failures and parked
 # events, pending backlog, Kafka client lag.
-# Outbox metrics, the same in every service with a relay (loan, payment
-# initiation, request-to-pay, mandates, bulk, customer, risk, compliance,
-# consent, payee; retail, corporate and metadata only consume):
-#   outbox_oldest_pending_age_seconds  gauge, age of the oldest unpublished event
-#   outbox_send_failures_total         counter, tag exception = simple class name
+# Outbox metrics of the services with a relay (loan, payment initiation,
+# request-to-pay, mandates, bulk, customer, risk, compliance, consent, payee;
+# retail, corporate and metadata only consume):
+#   outbox_oldest_pending_age_seconds  gauge, age of the oldest unpublished event (all ten)
+#   outbox_send_failures_total         counter, tag exception = simple class name (all ten)
 #   outbox_parked_events_total         counter, tag exception = simple class name,
 #                                      or OperatorPark when an operator parked the
 #                                      event; events taken out of the send loop
-#                                      (never published without the squad)
+#                                      (never published without the squad).
+#                                      Loan, initiation, mandates, request-to-pay,
+#                                      customer, risk and compliance only.
 #   outbox_parked_rows                 gauge, rows currently parked in the outbox
-#                                      (the former gauge outbox.parked.events,
-#                                      renamed); not alerted on, read it in the
-#                                      OutboxEventsParked runbook
+#                                      (next to the counter in those seven services)
+#   outbox_parked_events               legacy gauge, rows currently parked (Micrometer
+#                                      gauge outbox.parked.events): bulk, consent and
+#                                      payee still export only this, no counter
+# OutboxEventsParked reads the counter first. For a service with no counter
+# series in the last hour it falls back to the parked gauges and alerts when
+# they rose in 15 minutes (no exception label). OutboxParkedSignalMissing warns
+# about a relay that exports none of the three, so a parked event could not alert.
 # Rules are keyed on service_id, the pod label fintechbankx.io/service-id that
 # the PodMonitor copies to every series (series without it are not evaluated,
 # like every other per-service rule). One threshold for every relay.
@@ -21,8 +28,10 @@
 # squad target label (it would replace the service's own;
 # scripts/validate/scrape_labels_check.py fails on it).
 # Counters are registered lazily by Micrometer (first failure / first park), so
-# increase() alone misses the first event of a new series: series younger than
-# the window count with their full value.
+# increase() alone misses the first event of a new series: series with no sample
+# in the hour before the window count with their full value. last_over_time over
+# that hour (not an instant offset) keeps a missed scrape or a staleness marker
+# from making an old counter look new.
 # Pending-count gauges (loan_outbox_pending, payment_outbox_pending,
 # customer_outbox_pending, proposed outbox_pending_events) feed the backlog
 # warning only: a count alone cannot tell a ramp from a stuck relay. That
@@ -59,7 +68,7 @@ groups:
       - alert: OutboxSendFailures
         expr: |
           label_replace(label_replace(label_join(sum by (namespace, squad, service_id, exception) (
-              (outbox_send_failures_total{service_id!=""} unless outbox_send_failures_total{service_id!=""} offset 10m)
+              (outbox_send_failures_total{service_id!=""} unless last_over_time(outbox_send_failures_total{service_id!=""}[1h] offset 10m))
               or increase(outbox_send_failures_total{service_id!=""}[10m])
             ) > 0, "squad_or_namespace", ";", "squad", "namespace"), "squad", "$1", "squad_or_namespace", ";?([^;]+).*"), "squad_or_namespace", "", "squad_or_namespace", ".*")
         labels:
@@ -70,7 +79,7 @@ groups:
       - alert: OutboxEventsParked
         expr: |
           label_replace(label_replace(label_join(sum by (namespace, squad, service_id, exception) (
-              (outbox_parked_events_total{service_id!=""} unless outbox_parked_events_total{service_id!=""} offset 15m)
+              (outbox_parked_events_total{service_id!=""} unless last_over_time(outbox_parked_events_total{service_id!=""}[1h] offset 15m))
               or increase(outbox_parked_events_total{service_id!=""}[15m])
             ) > 0, "squad_or_namespace", ";", "squad", "namespace"), "squad", "$1", "squad_or_namespace", ";?([^;]+).*"), "squad_or_namespace", "", "squad_or_namespace", ".*")
         labels:
@@ -78,6 +87,34 @@ groups:
         annotations:
           summary: '{{ $labels.service_id }} (squad {{ $labels.squad }}) parked {{ printf "%.0f" $value }} outbox event(s) with {{ $labels.exception }} in the last 15 minutes; they stay unpublished until the squad replays or discards them.'
           runbook_url: "https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxEventsParked.md"
+      # Fallback for services without the counter (bulk, consent, payee export only
+      # the legacy gauge outbox_parked_events): the parked gauge rose in 15 minutes.
+      # Suppressed for any service that had a counter series in the last hour.
+      - alert: OutboxEventsParked
+        expr: |
+          label_replace(label_replace(label_join(max by (namespace, squad, service_id) (
+              (last_over_time(outbox_parked_events{service_id!=""}[5m]) - min_over_time(outbox_parked_events{service_id!=""}[15m]))
+              or (last_over_time(outbox_parked_rows{service_id!=""}[5m]) - min_over_time(outbox_parked_rows{service_id!=""}[15m]))
+            ) > 0
+            unless on (namespace, service_id) last_over_time(outbox_parked_events_total{service_id!=""}[1h]), "squad_or_namespace", ";", "squad", "namespace"), "squad", "$1", "squad_or_namespace", ";?([^;]+).*"), "squad_or_namespace", "", "squad_or_namespace", ".*")
+        labels:
+          severity: warning
+          signal: parked-gauge
+        annotations:
+          summary: '{{ $labels.service_id }} (squad {{ $labels.squad }}) has {{ printf "%.0f" $value }} more parked outbox event(s) than 15 minutes ago (parked gauge; the service exports no outbox_parked_events_total counter, so the exception is unknown); they stay unpublished until the squad replays or discards them.'
+          runbook_url: "https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxEventsParked.md"
+      # Contract gap: a relay (it reports its oldest pending age) with no parked
+      # series at all. The counter is lazy, so only the gauges are required.
+      - alert: OutboxParkedSignalMissing
+        expr: |
+          label_replace(label_replace(label_join(group by (namespace, squad, service_id) (outbox_oldest_pending_age_seconds{service_id!=""})
+            unless on (namespace, service_id) {__name__=~"outbox_parked_(events|rows|events_total)", service_id!=""}, "squad_or_namespace", ";", "squad", "namespace"), "squad", "$1", "squad_or_namespace", ";?([^;]+).*"), "squad_or_namespace", "", "squad_or_namespace", ".*")
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.service_id }} (squad {{ $labels.squad }}) runs an outbox relay but exports neither outbox_parked_events_total nor a parked gauge (outbox_parked_rows or outbox_parked_events); a parked event would not alert."
+          runbook_url: "https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxParkedSignalMissing.md"
   - name: fintechbankx-kafka-clients
     rules:
       # Micrometer KafkaClientMetrics (spring-kafka consumers). Replaces the monolith

@@ -8,14 +8,24 @@ Severity: warning (owning squad). Source rule: see `prometheus/rules/` (search f
 exception class (label `exception`: the simple class name of the send error, or `OperatorPark` when an operator
 parked the event): at least one event was moved out of the send loop. Any parked event alerts, including the
 first one of a counter that did not exist before, and operator parks too (confirm the park was intended). Label
-`squad` is the service's `squad` metric tag, or its namespace when the series has none.
+`squad` is the service's `squad` metric tag, or its namespace when the series has none. A missed scrape does not
+re-raise old parks: a counter counts as new only when it had no sample in the hour before the window.
 
-Two metrics, one per question:
+**Gauge fallback (label `signal="parked-gauge"`, no `exception`).** Bulk orchestration, consent authorization and
+payee verification still export only the legacy gauge `outbox_parked_events` (rows parked now) and no counter. For
+a service with no `outbox_parked_events_total` series in the last hour, the alert fires when
+`outbox_parked_events` or `outbox_parked_rows` is higher than its lowest value of the last 15 minutes; `$value` is
+the rise. The exception class is not known on this path: read it from the service's logs. The fix is in the
+service (Counter `outbox.parked.events` tagged `exception`, gauge renamed to `outbox.parked.rows`, as the other
+seven relays do); OutboxParkedSignalMissing warns when a relay exports none of the three series.
+
+Three metrics:
 
 | Metric | Type | Answers |
 | --- | --- | --- |
 | `outbox_parked_events_total{exception}` | counter | How many events were parked, when, and why (this alert). |
 | `outbox_parked_rows` | gauge | How many rows are parked right now (the former gauge `outbox.parked.events`, renamed). |
+| `outbox_parked_events` | gauge (legacy) | Same as `outbox_parked_rows`, in services not migrated yet (fallback path of this alert). |
 
 ## Impact
 

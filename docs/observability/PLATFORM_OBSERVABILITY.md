@@ -78,9 +78,12 @@ Services may also ship their own PodMonitor/PrometheusRule; Prometheus selects t
   metrics every relay service emits (`outbox_oldest_pending_age_seconds`,
   `outbox_send_failures_total{exception}`, `outbox_parked_events_total{exception}`; `exception` = simple class
   name, or `OperatorPark` for operator parks; the gauge `outbox_parked_rows`, formerly `outbox.parked.events`, shows
-  what is still parked and is read in the runbook, not alerted on), are keyed on `service_id`
+  what is still parked; bulk, consent and payee export only the legacy gauge `outbox_parked_events`, and
+  `OutboxEventsParked` falls back to the parked gauges for any service without the counter, while
+  `OutboxParkedSignalMissing` warns about a relay that exports none of them), are keyed on `service_id`
   (pod label `fintechbankx.io/service-id`) like the other per-service rules, count the first event of a lazily
-  registered counter, and carry `squad` = the service's own `squad` metric tag, or its namespace when a series has none
+  registered counter (a counter is new only with no sample in the preceding hour, so a missed scrape does not
+  re-raise old counts), and carry `squad` = the service's own `squad` metric tag, or its namespace when a series has none
   (the scrape config never sets `squad`; `scripts/validate/scrape_labels_check.py` enforces it). Alertmanager still routes by severity only (critical to
   the SRE pager); routing on `squad` to per-squad receivers needs their PagerDuty routing keys (not yet
   provisioned). `OutboxBacklogGrowing` is suppressed while the same service's relay is stalled. AMP remote

@@ -246,6 +246,115 @@ tests:
         alertname: OutboxEventsParked
         exp_alerts: []
 
+  - name: a missed scrape does not make an old counter look new (parked and send failures)
+    interval: 1m
+    input_series:
+      # parked once long ago; one failed scrape (staleness marker) at minute 15
+      - series: 'outbox_parked_events_total{namespace="payments",squad="payments",service_id="svc-pay-initiation-settlement",app="payment-initiation-settlement-service",pod="p-1",exception="RecordTooLargeException"}'
+        values: '5x14 stale 5x25'
+      # 50 failures long ago; a 6-minute scrape gap (minutes 25-30) covering 10 minutes before the evaluation
+      - series: 'outbox_send_failures_total{namespace="customer",squad="customer",service_id="svc-cus-profile-kyc",app="customer-profile-kyc-service",pod="c-1",exception="TimeoutException"}'
+        values: '50x24 _x6 50x9'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: OutboxEventsParked
+        exp_alerts: []
+      - eval_time: 40m
+        alertname: OutboxSendFailures
+        exp_alerts: []
+
+  - name: services that only export a parked gauge still alert, without duplicating the counter alert
+    interval: 1m
+    input_series:
+      # gauge-only relay (legacy gauge outbox_parked_events): 3 events parked at minute 5
+      - series: 'outbox_parked_events{namespace="payments",service_id="svc-pay-bulk-orchestration",app="bulk-orchestration-service",pod="b-1"}'
+        values: '0x4 3x30'
+      # gauge-only relay with a missed scrape: 1 event parked at minute 5
+      - series: 'outbox_parked_events{namespace="open-finance",squad="open-finance",service_id="svc-of-consent-authorization",app="consent-authorization-service",pod="o-1"}'
+        values: '0x4 1 stale 1x29'
+      # outbox_parked_rows only, no counter: 2 rows parked at minute 5
+      - series: 'outbox_parked_rows{namespace="risk",squad="risk",service_id="svc-rsk-decisioning",app="risk-decisioning-service",pod="r-1"}'
+        values: '0x4 2x30'
+      # counter relay: the counter appears with the first park and the rows gauge rises with it;
+      # only the counter alert fires (it carries the exception)
+      - series: 'outbox_parked_rows{namespace="lending",squad="lending",service_id="svc-ln-loan-lifecycle",app="loan-lifecycle-service",pod="l-1"}'
+        values: '0x4 1x30'
+      - series: 'outbox_parked_events_total{namespace="lending",squad="lending",service_id="svc-ln-loan-lifecycle",app="loan-lifecycle-service",pod="l-1",exception="SerializationException"}'
+        values: '_x5 1x30'
+    alert_rule_test:
+      - eval_time: 7m
+        alertname: OutboxEventsParked
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              squad: payments
+              namespace: payments
+              service_id: svc-pay-bulk-orchestration
+              signal: parked-gauge
+            exp_annotations: &parked-gauge-bulk
+              summary: svc-pay-bulk-orchestration (squad payments) has 3 more parked outbox event(s) than 15 minutes ago (parked gauge; the service exports no outbox_parked_events_total counter, so the exception is unknown); they stay unpublished until the squad replays or discards them.
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxEventsParked.md
+          - exp_labels:
+              severity: warning
+              squad: open-finance
+              namespace: open-finance
+              service_id: svc-of-consent-authorization
+              signal: parked-gauge
+            exp_annotations:
+              summary: svc-of-consent-authorization (squad open-finance) has 1 more parked outbox event(s) than 15 minutes ago (parked gauge; the service exports no outbox_parked_events_total counter, so the exception is unknown); they stay unpublished until the squad replays or discards them.
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxEventsParked.md
+          - exp_labels:
+              severity: warning
+              squad: risk
+              namespace: risk
+              service_id: svc-rsk-decisioning
+              signal: parked-gauge
+            exp_annotations:
+              summary: svc-rsk-decisioning (squad risk) has 2 more parked outbox event(s) than 15 minutes ago (parked gauge; the service exports no outbox_parked_events_total counter, so the exception is unknown); they stay unpublished until the squad replays or discards them.
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxEventsParked.md
+          - exp_labels:
+              severity: warning
+              squad: lending
+              namespace: lending
+              service_id: svc-ln-loan-lifecycle
+              exception: SerializationException
+            exp_annotations:
+              summary: svc-ln-loan-lifecycle (squad lending) parked 1 outbox event(s) with SerializationException in the last 15 minutes; they stay unpublished until the squad replays or discards them.
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxEventsParked.md
+      # parked rows stay, nothing new for 15 minutes: resolved
+      - eval_time: 25m
+        alertname: OutboxEventsParked
+        exp_alerts: []
+
+  - name: a relay without any parked series is a contract gap
+    interval: 1m
+    input_series:
+      - series: 'outbox_oldest_pending_age_seconds{namespace="payments",service_id="svc-pay-request-to-pay",app="request-to-pay-service",pod="q-1"}'
+        values: '0x120'
+      - series: 'outbox_oldest_pending_age_seconds{namespace="lending",squad="lending",service_id="svc-ln-loan-lifecycle",app="loan-lifecycle-service",pod="l-1"}'
+        values: '0x120'
+      - series: 'outbox_parked_rows{namespace="lending",squad="lending",service_id="svc-ln-loan-lifecycle",app="loan-lifecycle-service",pod="l-1"}'
+        values: '0x120'
+      - series: 'outbox_oldest_pending_age_seconds{namespace="open-finance",squad="open-finance",service_id="svc-of-consent-authorization",app="consent-authorization-service",pod="o-1"}'
+        values: '0x120'
+      - series: 'outbox_parked_events{namespace="open-finance",squad="open-finance",service_id="svc-of-consent-authorization",app="consent-authorization-service",pod="o-1"}'
+        values: '0x120'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: OutboxParkedSignalMissing
+        exp_alerts: []
+      - eval_time: 90m
+        alertname: OutboxParkedSignalMissing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              squad: payments
+              namespace: payments
+              service_id: svc-pay-request-to-pay
+            exp_annotations:
+              summary: svc-pay-request-to-pay (squad payments) runs an outbox relay but exports neither outbox_parked_events_total nor a parked gauge (outbox_parked_rows or outbox_parked_events); a parked event would not alert.
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxParkedSignalMissing.md
+
   - name: a consumer group stuck on a partition pages the squad of the consuming service
     interval: 1m
     input_series:

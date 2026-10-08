@@ -37,7 +37,7 @@ spec:
     - alert: OutboxSendFailures
       expr: |
         label_replace(label_replace(label_join(sum by (namespace, squad, service_id, exception) (
-            (outbox_send_failures_total{service_id!=""} unless outbox_send_failures_total{service_id!=""} offset 10m)
+            (outbox_send_failures_total{service_id!=""} unless last_over_time(outbox_send_failures_total{service_id!=""}[1h] offset 10m))
             or increase(outbox_send_failures_total{service_id!=""}[10m])
           ) > 0, "squad_or_namespace", ";", "squad", "namespace"), "squad", "$1", "squad_or_namespace", ";?([^;]+).*"), "squad_or_namespace", "", "squad_or_namespace", ".*")
       labels:
@@ -48,7 +48,7 @@ spec:
     - alert: OutboxEventsParked
       expr: |
         label_replace(label_replace(label_join(sum by (namespace, squad, service_id, exception) (
-            (outbox_parked_events_total{service_id!=""} unless outbox_parked_events_total{service_id!=""} offset 15m)
+            (outbox_parked_events_total{service_id!=""} unless last_over_time(outbox_parked_events_total{service_id!=""}[1h] offset 15m))
             or increase(outbox_parked_events_total{service_id!=""}[15m])
           ) > 0, "squad_or_namespace", ";", "squad", "namespace"), "squad", "$1", "squad_or_namespace", ";?([^;]+).*"), "squad_or_namespace", "", "squad_or_namespace", ".*")
       labels:
@@ -56,6 +56,29 @@ spec:
       annotations:
         summary: '{{ $labels.service_id }} (squad {{ $labels.squad }}) parked {{ printf "%.0f" $value }} outbox event(s) with {{ $labels.exception }} in the last 15 minutes; they stay unpublished until the squad replays or discards them.'
         runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxEventsParked.md
+    - alert: OutboxEventsParked
+      expr: |
+        label_replace(label_replace(label_join(max by (namespace, squad, service_id) (
+            (last_over_time(outbox_parked_events{service_id!=""}[5m]) - min_over_time(outbox_parked_events{service_id!=""}[15m]))
+            or (last_over_time(outbox_parked_rows{service_id!=""}[5m]) - min_over_time(outbox_parked_rows{service_id!=""}[15m]))
+          ) > 0
+          unless on (namespace, service_id) last_over_time(outbox_parked_events_total{service_id!=""}[1h]), "squad_or_namespace", ";", "squad", "namespace"), "squad", "$1", "squad_or_namespace", ";?([^;]+).*"), "squad_or_namespace", "", "squad_or_namespace", ".*")
+      labels:
+        severity: warning
+        signal: parked-gauge
+      annotations:
+        summary: '{{ $labels.service_id }} (squad {{ $labels.squad }}) has {{ printf "%.0f" $value }} more parked outbox event(s) than 15 minutes ago (parked gauge; the service exports no outbox_parked_events_total counter, so the exception is unknown); they stay unpublished until the squad replays or discards them.'
+        runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxEventsParked.md
+    - alert: OutboxParkedSignalMissing
+      expr: |
+        label_replace(label_replace(label_join(group by (namespace, squad, service_id) (outbox_oldest_pending_age_seconds{service_id!=""})
+          unless on (namespace, service_id) {__name__=~"outbox_parked_(events|rows|events_total)", service_id!=""}, "squad_or_namespace", ";", "squad", "namespace"), "squad", "$1", "squad_or_namespace", ";?([^;]+).*"), "squad_or_namespace", "", "squad_or_namespace", ".*")
+      for: 1h
+      labels:
+        severity: warning
+      annotations:
+        summary: '{{ $labels.service_id }} (squad {{ $labels.squad }}) runs an outbox relay but exports neither outbox_parked_events_total nor a parked gauge (outbox_parked_rows or outbox_parked_events); a parked event would not alert.'
+        runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxParkedSignalMissing.md
   - name: fintechbankx-kafka-clients
     rules:
     - record: service_id_client:kafka_consumer_records_lag_max:max

@@ -25,6 +25,7 @@ One page per alert defined in `prometheus/rules/`. Every alert's `runbook_url` p
 - [OtelCollectorRefusingData](OtelCollectorRefusingData.md)
 - [OutboxBacklogGrowing](OutboxBacklogGrowing.md)
 - [OutboxEventsParked](OutboxEventsParked.md)
+- [OutboxParkedSignalMissing](OutboxParkedSignalMissing.md)
 - [OutboxRelayStalled](OutboxRelayStalled.md)
 - [OutboxSendFailures](OutboxSendFailures.md)
 - [README](README.md)
