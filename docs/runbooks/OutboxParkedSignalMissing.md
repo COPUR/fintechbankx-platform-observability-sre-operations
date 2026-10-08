@@ -24,7 +24,7 @@ No direct impact on traffic. A parked event in this service would stay unpublish
 ## Mitigate
 
 - The owning squad registers Counter `outbox.parked.events` (tag `exception`) and Gauge `outbox.parked.rows`, as
-  the loan, initiation, mandates, request-to-pay, customer, risk and compliance relays do.
+  the other relays do.
 - Until it ships, check the service's parked rows by hand after every deploy.
 
 ## Escalate

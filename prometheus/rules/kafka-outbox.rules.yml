@@ -9,13 +9,13 @@
 #                                      or OperatorPark when an operator parked the
 #                                      event; events taken out of the send loop
 #                                      (never published without the squad).
-#                                      Loan, initiation, mandates, request-to-pay,
-#                                      customer, risk and compliance only.
+#                                      All ten relays (bulk, consent and payee added it
+#                                      after the others; consent adds a `service` label,
+#                                      dropped by the rule's sum by).
 #   outbox_parked_rows                 gauge, rows currently parked in the outbox
-#                                      (next to the counter in those seven services)
 #   outbox_parked_events               legacy gauge, rows currently parked (Micrometer
-#                                      gauge outbox.parked.events): bulk, consent and
-#                                      payee still export only this, no counter
+#                                      gauge outbox.parked.events) in relays built
+#                                      before the counter
 # OutboxEventsParked reads the counter first. For a service with no counter
 # series in the last hour it falls back to the parked gauges and alerts when
 # they rose in 15 minutes (no exception label). OutboxParkedSignalMissing warns
@@ -87,8 +87,8 @@ groups:
         annotations:
           summary: '{{ $labels.service_id }} (squad {{ $labels.squad }}) parked {{ printf "%.0f" $value }} outbox event(s) with {{ $labels.exception }} in the last 15 minutes; they stay unpublished until the squad replays or discards them.'
           runbook_url: "https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxEventsParked.md"
-      # Fallback for services without the counter (bulk, consent, payee export only
-      # the legacy gauge outbox_parked_events): the parked gauge rose in 15 minutes.
+      # Safety net for a service without the counter (a relay deployed before it, or
+      # one that loses it): the parked gauge rose in 15 minutes.
       # Suppressed for any service that had a counter series in the last hour.
       - alert: OutboxEventsParked
         expr: |

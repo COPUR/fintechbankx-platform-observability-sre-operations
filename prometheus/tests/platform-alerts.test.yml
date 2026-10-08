@@ -326,6 +326,30 @@ tests:
         alertname: OutboxEventsParked
         exp_alerts: []
 
+  - name: a parked counter with an extra service label (consent) alerts once per exception, label dropped
+    interval: 1m
+    input_series:
+      - series: 'outbox_parked_events_total{namespace="open-finance",squad="open-finance",service_id="svc-of-consent-authorization",service="consent-authorization",app="consent-authorization-service",pod="o-1",exception="SerializationException"}'
+        values: '0x4 1x20'
+      - series: 'outbox_parked_events_total{namespace="open-finance",squad="open-finance",service_id="svc-of-consent-authorization",service="consent-authorization",app="consent-authorization-service",pod="o-2",exception="SerializationException"}'
+        values: '0x4 2x20'
+      # the legacy gauge next to it does not raise the fallback (a counter exists)
+      - series: 'outbox_parked_events{namespace="open-finance",squad="open-finance",service_id="svc-of-consent-authorization",service="consent-authorization",app="consent-authorization-service",pod="o-1"}'
+        values: '0x4 3x20'
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: OutboxEventsParked
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              squad: open-finance
+              namespace: open-finance
+              service_id: svc-of-consent-authorization
+              exception: SerializationException
+            exp_annotations:
+              summary: svc-of-consent-authorization (squad open-finance) parked 3 outbox event(s) with SerializationException in the last 15 minutes; they stay unpublished until the squad replays or discards them.
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxEventsParked.md
+
   - name: a relay without any parked series is a contract gap
     interval: 1m
     input_series:

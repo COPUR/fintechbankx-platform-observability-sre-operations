@@ -33,9 +33,9 @@ cases:
   - name: no squad and an unknown namespace reaches SRE only
     labels: {alertname: OtelCollectorExportFailing, severity: critical, namespace: observability}
     receivers: [sre-pager, sre-tickets]
-  - name: Keycloak admin event pages security and the customer squad
+  - name: Keycloak admin event pages the platform squad (security stand-in) and the customer squad
     labels: {alertname: KeycloakServiceAccountAdminEventOutOfScope, severity: critical, team: security, squad: customer, namespace: customer, service_id: svc-cus-profile-kyc}
-    receivers: [security-pager, security-tickets, customer-pager, customer-tickets, sre-pager, sre-tickets]
+    receivers: [platform-pager, platform-tickets, customer-pager, customer-tickets, sre-pager, sre-tickets]
   - name: info alerts stay silent
     labels: {alertname: SomeInfo, severity: info, squad: lending}
     receivers: ["null"]

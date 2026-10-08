@@ -10,10 +10,11 @@ Alertmanager (`alertmanager.config` in `deploy/values/kube-prometheus-stack.yaml
 | Team | Matches | `critical` | `warning` (and `critical`) |
 | --- | --- | --- | --- |
 | lending, payments, customer, risk, compliance, open-finance, platform | `squad="<team>"`, or `squad=""` and `namespace="<team>"` | `<team>-pager` (PagerDuty) | `<team>-tickets` (Slack `#fbx-<team>-alerts`) |
-| security | `team="security"` (KeycloakServiceAccountAdminEventOutOfScope; the customer squad is notified too) | `security-pager` | `security-tickets` |
+| security (stand-in) | `team="security"` (KeycloakServiceAccountAdminEventOutOfScope; the customer squad route matches too) | `platform-pager` | `platform-tickets` |
 | SRE backstop | every alert, after the routes above | `sre-pager` | `sre-tickets` |
 
-`info` alerts are not sent. The Watchdog goes to the `deadman` receiver only.
+No security on-call receiver is named yet: the `team="security"` route uses the platform squad's receivers until
+one is, then gets its own `security-pager` and `security-tickets`. `info` alerts are not sent. The Watchdog goes to the `deadman` receiver only.
 
 **Receiver endpoints are operator-filled.** No endpoint, routing key or webhook URL is committed. Each receiver
 reads a file from the Secret `alertmanager-receivers`, which ExternalSecrets syncs from Secrets Manager

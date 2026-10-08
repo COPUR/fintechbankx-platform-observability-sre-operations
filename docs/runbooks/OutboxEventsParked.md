@@ -11,13 +11,13 @@ first one of a counter that did not exist before, and operator parks too (confir
 `squad` is the service's `squad` metric tag, or its namespace when the series has none. A missed scrape does not
 re-raise old parks: a counter counts as new only when it had no sample in the hour before the window.
 
-**Gauge fallback (label `signal="parked-gauge"`, no `exception`).** Bulk orchestration, consent authorization and
-payee verification still export only the legacy gauge `outbox_parked_events` (rows parked now) and no counter. For
+**Gauge fallback (label `signal="parked-gauge"`, no `exception`).** A safety net for a relay without the counter
+(a version deployed before bulk orchestration, consent authorization and payee verification added it, or a
+regression that drops it); such a relay exports only the legacy gauge `outbox_parked_events` or `outbox_parked_rows`. For
 a service with no `outbox_parked_events_total` series in the last hour, the alert fires when
 `outbox_parked_events` or `outbox_parked_rows` is higher than its lowest value of the last 15 minutes; `$value` is
 the rise. The exception class is not known on this path: read it from the service's logs. The fix is in the
-service (Counter `outbox.parked.events` tagged `exception`, gauge renamed to `outbox.parked.rows`, as the other
-seven relays do); OutboxParkedSignalMissing warns when a relay exports none of the three series.
+service (Counter `outbox.parked.events` tagged `exception`, gauge `outbox.parked.rows`); OutboxParkedSignalMissing warns when a relay exports none of the three series.
 
 Three metrics:
 

@@ -78,7 +78,7 @@ Services may also ship their own PodMonitor/PrometheusRule; Prometheus selects t
   metrics every relay service emits (`outbox_oldest_pending_age_seconds`,
   `outbox_send_failures_total{exception}`, `outbox_parked_events_total{exception}`; `exception` = simple class
   name, or `OperatorPark` for operator parks; the gauge `outbox_parked_rows`, formerly `outbox.parked.events`, shows
-  what is still parked; bulk, consent and payee export only the legacy gauge `outbox_parked_events`, and
+  what is still parked; relays deployed before the counter export only the legacy gauge `outbox_parked_events`, and
   `OutboxEventsParked` falls back to the parked gauges for any service without the counter, while
   `OutboxParkedSignalMissing` warns about a relay that exports none of them), are keyed on `service_id`
   (pod label `fintechbankx.io/service-id`) like the other per-service rules, count the first event of a lazily
@@ -87,7 +87,8 @@ Services may also ship their own PodMonitor/PrometheusRule; Prometheus selects t
   (the scrape config never sets `squad`; `scripts/validate/scrape_labels_check.py` enforces it). Alertmanager routes on `squad` (or on the namespace when an alert
   has no `squad`) to per-squad receivers for lending, payments, customer, risk, compliance, open-finance and
   platform, paging on `critical` and ticketing `critical|warning` inside each; `team="security"` (the Keycloak
-  admin-event alert) also goes to the security on-call. The SRE pager and ticket receivers stay a backstop for
+  admin-event alert) goes to the platform squad's receivers as a stand-in until a security on-call receiver is
+  named, with the customer squad copied. The SRE pager and ticket receivers stay a backstop for
   every alert. Receiver endpoints are operator-filled secrets (see the runbooks README);
   `scripts/validate/alertmanager_routes_test.py` checks the routing with `amtool config routes test`. `OutboxBacklogGrowing` is suppressed while the same service's relay is stalled. AMP remote
   write keeps every raw series these alerts read (`scripts/validate/amp_keep_check.py`).
@@ -145,7 +146,7 @@ Buckets `fintechbankx-<env>-obs-traces`, `fintechbankx-<env>-obs-logs-chunks`, `
 Secrets Manager entries (synced by ExternalSecrets): `<env>/observability/grafana-admin`,
 `<env>/observability-grafana/oidc-client` (property `client_secret`), `<env>/observability/alertmanager-receivers`
 (`slack-webhook-url`, `pagerduty-routing-key`, `deadman-webhook-url`, and per team `<team>-pagerduty-routing-key`,
-`<team>-slack-webhook-url` for security, lending, payments, customer, risk, compliance, open-finance, platform), `<env>/observability/grafana-db`
+`<team>-slack-webhook-url` for lending, payments, customer, risk, compliance, open-finance, platform), `<env>/observability/grafana-db`
 (staging, prod; `GF_DATABASE_*`).
 
 ## Telemetry redaction (Proposed)

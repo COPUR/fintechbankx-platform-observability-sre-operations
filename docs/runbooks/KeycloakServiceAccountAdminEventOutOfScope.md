@@ -1,7 +1,7 @@
 # KeycloakServiceAccountAdminEventOutOfScope
 
-Severity: critical. Routing: label `team=security` pages the security on-call (`security-pager`) and label
-`squad=customer` pages the customer squad (`customer-pager`); the SRE pager is the backstop (receivers in the
+Severity: critical. Routing: label `team=security` pages the platform squad (`platform-pager`, stand-in until a
+security on-call receiver is named) and label `squad=customer` pages the customer squad (`customer-pager`); the SRE pager is the backstop (receivers in the
 [runbooks README](README.md#routing-proposed)). Source rule: Loki ruler,
 `deploy/kustomize/base/loki-rules/identity-admin-events.yaml` (LogQL over the Keycloak event log).
 
@@ -66,7 +66,8 @@ Treat as a possible compromise of the `svc-cus-profile-kyc` client credential un
 
 ## Escalate
 
-The security on-call (paged by the `team=security` route) leads; the customer squad (paged by `squad=customer`)
+The security on-call leads (until it has its own receiver, the platform squad paged by the `team=security` route
+brings it in); the customer squad (paged by `squad=customer`)
 and the identity squad join immediately. The `credentials`, `disable` and `DELETE` cases are treated as a possible
 account takeover.
 
