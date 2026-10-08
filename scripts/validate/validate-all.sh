@@ -102,7 +102,10 @@ for f in glob.glob(os.path.join(root, "**", "*.yaml"), recursive=True):
             open(os.path.join(root, d["metadata"]["name"] + ".relay.yaml"), "w").write(cfg)
 PY
       for cfg in "${OUT}/charts-${env}"/otel-*.relay.yaml; do
-        MY_POD_IP=127.0.0.1 K8S_NODE_NAME=validate K8S_CLUSTER_NAME=validate otelcol-contrib validate --config="${cfg}"
+        # sigv4auth resolves AWS credentials at start-up; give it inert static
+        # values so validation never reaches for EC2 instance metadata.
+        AWS_ACCESS_KEY_ID=validate AWS_SECRET_ACCESS_KEY=validate AWS_REGION=me-central-1 AWS_EC2_METADATA_DISABLED=true \
+          MY_POD_IP=127.0.0.1 K8S_NODE_NAME=validate K8S_CLUSTER_NAME=validate otelcol-contrib validate --config="${cfg}"
         echo "valid: $(basename "${cfg}")"
       done
     else
