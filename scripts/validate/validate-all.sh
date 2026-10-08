@@ -8,8 +8,9 @@
 #   loki 3.1.1, tempo 2.6.0,
 #   helm 3.16, helmfile 0.169.1, kustomize 5.x, kubeconform 0.6.x, python3 + PyYAML.
 # charts: renders the helmfile per environment, validates the collector, Loki and
-# Tempo configs and runs the telemetry redaction test (scripts/validate/otel_privacy_test.py)
-# on the rendered agent and gateway collector configs. Set CHARTS_DIR to a directory
+# Tempo configs and runs the telemetry redaction test (scripts/validate/otel_privacy_test.py,
+# with --mutants: every privacy rule must be needed by a fixture) on the rendered
+# agent and gateway collector configs. Set CHARTS_DIR to a directory
 # holding the unpacked charts (kube-prometheus-stack/, loki/, ...) to render
 # offline with `helm template` instead of fetching from the chart repositories.
 # The Grafana SSO check (scripts/validate/grafana_oauth_check.py) compares the
@@ -122,7 +123,7 @@ PY
       python3 scripts/validate/otel_privacy_test.py \
         --agent "${OUT}/charts-${env}/otel-collector-agent.relay.yaml" \
         --gateway "${OUT}/charts-${env}/otel-gateway.relay.yaml" \
-        --workdir "${OUT}/otel-privacy-${env}"
+        --workdir "${OUT}/otel-privacy-${env}" --mutants
     else
       echo "otelcol-contrib not on PATH: skipping collector config validation and the telemetry redaction test"
     fi

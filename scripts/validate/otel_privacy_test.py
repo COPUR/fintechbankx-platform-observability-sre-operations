@@ -12,17 +12,31 @@ are checked against expected.json:
   gateway  fixtures -> gateway privacy processors        (apps that bypass the agent)
   chain    agent output -> gateway privacy processors    (masking is idempotent)
 
-It also fails when the agent and gateway define a privacy processor of the same
-name with different settings (the two copies must not drift).
+Span names, span attributes, span event attributes, log bodies and log
+attributes are compared.
+
+It also fails when
+  - the agent and gateway define a privacy processor of the same name with
+    different settings (the two copies must not drift);
+  - an attribute key that attributes/privacy deletes (an explicit key, or every
+    key a delete pattern of literals and (a|b) groups spells out) has no fixture
+    attribute in both the spans and the logs;
+  - with --mutants: removing any single rule (one attributes action, one OTTL
+    statement) from the agent's privacy processors leaves the output equal to
+    expected.json, i.e. a rule no fixture depends on. All mutants run in the
+    same collector process, one receiver each.
 
   otel_privacy_test.py --agent AGENT.yaml --gateway GATEWAY.yaml [--workdir DIR]
-                       [--otelcol otelcol-contrib] [--fixtures DIR]
+                       [--otelcol otelcol-contrib] [--fixtures DIR] [--mutants]
 
 Never sends anything off the machine: every receiver binds 127.0.0.1.
 """
 import argparse
+import copy
+import itertools
 import json
 import os
+import re
 import signal
 import socket
 import subprocess
@@ -40,10 +54,22 @@ SIGNALS = {"traces": "spans.json", "logs": "logs.json"}
 PATHS = ("agent", "gateway", "chain")
 
 
+def free_ports(n):
+    """n distinct free loopback ports (sockets held open until all are chosen)."""
+    socks = []
+    try:
+        for _ in range(n):
+            s = socket.socket()
+            s.bind(("127.0.0.1", 0))
+            socks.append(s)
+        return [s.getsockname()[1] for s in socks]
+    finally:
+        for s in socks:
+            s.close()
+
+
 def free_port():
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
+    return free_ports(1)[0]
 
 
 def privacy_processors(cfg, signal_name):
@@ -141,13 +167,27 @@ def collect(lines):
         for rs in doc.get("resourceSpans") or []:
             for ss in rs.get("scopeSpans") or []:
                 for s in ss.get("spans") or []:
-                    spans[s["spanId"]] = {"name": s["name"], "attributes": attrs(s.get("attributes"))}
+                    spans[s["spanId"]] = {"name": s["name"], "attributes": attrs(s.get("attributes")),
+                                          "events": {e["name"]: attrs(e.get("attributes")) for e in s.get("events") or []}}
         for rl in doc.get("resourceLogs") or []:
             for sl in rl.get("scopeLogs") or []:
                 for r in sl.get("logRecords") or []:
                     a = attrs(r.get("attributes"))
                     logs[a.get("fbx.test.case", "?")] = {"body": any_value(r.get("body") or {}), "attributes": a}
     return spans, logs
+
+
+def compare_attrs(where, got_val, exp_val, failures):
+    checks = 0
+    for ak in sorted(set(exp_val) | set(got_val)):
+        checks += 1
+        if ak not in got_val:
+            failures.append(f"{where} attribute {ak}: missing, want {exp_val[ak]!r}")
+        elif ak not in exp_val:
+            failures.append(f"{where} attribute {ak}: should be deleted, got {got_val[ak]!r}")
+        elif got_val[ak] != exp_val[ak]:
+            failures.append(f"{where} attribute {ak}:\n    got  {got_val[ak]!r}\n    want {exp_val[ak]!r}")
+    return checks
 
 
 def compare(path, kind, got, want, failures):
@@ -159,19 +199,174 @@ def compare(path, kind, got, want, failures):
         for field, exp_val in exp.items():
             got_val = got[key][field]
             if field == "attributes":
-                for ak in sorted(set(exp_val) | set(got_val)):
-                    checks += 1
-                    if ak not in got_val:
-                        failures.append(f"[{path}] {kind} {key} attribute {ak}: missing, want {exp_val[ak]!r}")
-                    elif ak not in exp_val:
-                        failures.append(f"[{path}] {kind} {key} attribute {ak}: should be deleted, got {got_val[ak]!r}")
-                    elif got_val[ak] != exp_val[ak]:
-                        failures.append(f"[{path}] {kind} {key} attribute {ak}:\n    got  {got_val[ak]!r}\n    want {exp_val[ak]!r}")
+                checks += compare_attrs(f"[{path}] {kind} {key}", got_val, exp_val, failures)
+            elif field == "events":
+                for ev in sorted(set(exp_val) | set(got_val)):
+                    if ev not in got_val or ev not in exp_val:
+                        checks += 1
+                        failures.append(f"[{path}] {kind} {key} event {ev}: {'missing' if ev not in got_val else 'unexpected'}")
+                        continue
+                    checks += compare_attrs(f"[{path}] {kind} {key} event {ev}", got_val[ev], exp_val[ev], failures)
             else:
                 checks += 1
                 if got_val != exp_val:
                     failures.append(f"[{path}] {kind} {key} {field}:\n    got  {got_val!r}\n    want {exp_val!r}")
     return checks
+
+
+def expand_key_pattern(pattern):
+    """Every key a delete pattern spells out, if it is built only from literals,
+    escaped dots and (a|b) groups between ^ and $; otherwise None."""
+    m = re.fullmatch(r"\^(.*)\$", pattern)
+    if not m:
+        return None
+    body = m.group(1)
+    tokens = re.findall(r"\([A-Za-z0-9_|\\.-]*\)|(?:\\\.|[A-Za-z0-9_-])+", body)
+    if "".join(tokens) != body:
+        return None
+    parts = []
+    for tok in tokens:
+        alts = tok[1:-1].split("|") if tok.startswith("(") else [tok]
+        parts.append([a.replace("\\.", ".") for a in alts])
+    keys = ["".join(c) for c in itertools.product(*parts)]
+    return keys if all(re.fullmatch(pattern, k) for k in keys) else None
+
+
+def fixture_keys(fixtures):
+    """Attribute keys in the span fixture (span and event attributes) and the log fixture."""
+    spans = json.load(open(os.path.join(fixtures, SIGNALS["traces"])))
+    logs = json.load(open(os.path.join(fixtures, SIGNALS["logs"])))
+    span_keys, log_keys = set(), set()
+    for rs in spans.get("resourceSpans") or []:
+        for ss in rs.get("scopeSpans") or []:
+            for s in ss.get("spans") or []:
+                span_keys |= {kv["key"] for kv in s.get("attributes") or []}
+    for rl in logs.get("resourceLogs") or []:
+        for sl in rl.get("scopeLogs") or []:
+            for r in sl.get("logRecords") or []:
+                log_keys |= {kv["key"] for kv in r.get("attributes") or []}
+    return span_keys, log_keys
+
+
+def deleted_key_coverage(agent, fixtures, failures):
+    """Every key attributes/privacy deletes is present in the span and log fixtures."""
+    span_keys, log_keys = fixture_keys(fixtures)
+    checks = 0
+    seen = set()
+    for sig in SIGNALS:
+        for name, settings in privacy_processors(agent, sig):
+            if not name.startswith("attributes") or name in seen:
+                continue
+            seen.add(name)
+            for action in settings.get("actions") or []:
+                if action.get("action") != "delete":
+                    continue
+                if "key" in action:
+                    keys, label = [action["key"]], action["key"]
+                else:
+                    label = action.get("pattern")
+                    keys = expand_key_pattern(label)
+                    if keys is None:
+                        checks += 1
+                        if not any(re.fullmatch(label, k) or re.search(label, k) for k in span_keys | log_keys):
+                            failures.append(f"[coverage] {name} delete pattern {label}: no fixture attribute matches it")
+                        continue
+                for k in keys:
+                    for kind, have in (("span", span_keys), ("log", log_keys)):
+                        checks += 1
+                        if k not in have:
+                            failures.append(f"[coverage] {name} deletes {k} ({label}): no {kind} fixture attribute {k}")
+    return checks
+
+
+def mutants(agent):
+    """(label, signal -> [(name, settings)]) with exactly one privacy rule removed."""
+    base = {sig: privacy_processors(agent, sig) for sig in SIGNALS}
+    names = []
+    for sig in SIGNALS:
+        for name, _ in base[sig]:
+            if name not in names:
+                names.append(name)
+    settings = {}
+    for sig in SIGNALS:
+        settings.update(dict(base[sig]))
+    out = []
+    for name in names:
+        cfg = settings[name]
+        edits = []
+        if name.startswith("attributes"):
+            for i, action in enumerate(cfg.get("actions") or []):
+                edits.append((f"{name} action {action.get('key') or action.get('pattern')}",
+                              lambda c, i=i: c["actions"].pop(i)))
+        elif name.startswith("transform"):
+            for block in ("trace_statements", "log_statements"):
+                for bi, ctx in enumerate(cfg.get(block) or []):
+                    for si, stmt in enumerate(ctx.get("statements") or []):
+                        edits.append((f"{name} {ctx.get('context')}: {stmt}",
+                                      lambda c, b=block, bi=bi, si=si: c[b][bi]["statements"].pop(si)))
+        for label, edit in edits:
+            mutated = copy.deepcopy(cfg)
+            edit(mutated)
+            out.append((label, {sig: [(n, mutated if n == name else s) for n, s in base[sig]] for sig in SIGNALS}))
+    return out
+
+
+def run_mutants(agent, args, want):
+    """Runs every single-rule mutant of the agent processors; returns the labels of survivors."""
+    workdir = os.path.join(args.workdir, "mutants")
+    os.makedirs(workdir, exist_ok=True)
+    for f in os.listdir(workdir):
+        os.remove(os.path.join(workdir, f))
+    ms = mutants(agent)
+    health, *mutant_ports = free_ports(len(ms) + 1)
+    cfg = {"receivers": {}, "processors": {}, "exporters": {},
+           "extensions": {"health_check": {"endpoint": f"127.0.0.1:{health}"}},
+           "service": {"extensions": ["health_check"], "pipelines": {},
+                       "telemetry": {"metrics": {"level": "none"}, "logs": {"level": "error"}}}}
+    ports = []
+    for i, (_, procs_by_sig) in enumerate(ms):
+        port = mutant_ports[i]
+        ports.append(port)
+        cfg["receivers"][f"otlp/m{i}"] = {"protocols": {"http": {"endpoint": f"127.0.0.1:{port}"}}}
+        for sig in SIGNALS:
+            names = []
+            for name, settings in procs_by_sig[sig]:
+                pname = f"{renamed(name, 'm' + str(i))}"
+                cfg["processors"][pname] = settings
+                names.append(pname)
+            exp = f"file/{sig}_m{i}"
+            cfg["exporters"][exp] = {"path": os.path.join(workdir, f"{sig}-m{i}.json")}
+            cfg["service"]["pipelines"][f"{sig}/m{i}"] = {"receivers": [f"otlp/m{i}"], "processors": names, "exporters": [exp]}
+    cfg_path = os.path.join(workdir, "mutants.yaml")
+    with open(cfg_path, "w") as fh:
+        yaml.safe_dump(cfg, fh, sort_keys=False)
+    log_path = os.path.join(workdir, "otelcol.log")
+    with open(log_path, "w") as log:
+        proc = subprocess.Popen([args.otelcol, f"--config={cfg_path}"], stdout=log, stderr=subprocess.STDOUT)
+    try:
+        wait_healthy(health, proc, log_path)
+        payloads = {sig: open(os.path.join(args.fixtures, f), "rb").read() for sig, f in SIGNALS.items()}
+        for port in ports:
+            for sig, payload in payloads.items():
+                post(port, sig, payload)
+        survivors = []
+        for i, (label, _) in enumerate(ms):
+            lines = []
+            for sig in SIGNALS:
+                lines += read_lines(os.path.join(workdir, f"{sig}-m{i}.json"))
+            spans, logs = collect(lines)
+            fails = []
+            compare("mutant", "span", spans, want["spans"], fails)
+            compare("mutant", "log", logs, want["logs"], fails)
+            if not fails:
+                survivors.append(label)
+    finally:
+        proc.send_signal(signal.SIGTERM)
+        try:
+            proc.wait(timeout=20)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+    return len(ms), survivors
 
 
 def main():
@@ -181,6 +376,8 @@ def main():
     ap.add_argument("--workdir", default=os.path.join(ROOT, "build", "validate", "otel-privacy"))
     ap.add_argument("--otelcol", default="otelcol-contrib")
     ap.add_argument("--fixtures", default=FIXTURES)
+    ap.add_argument("--mutants", action="store_true",
+                    help="also remove each privacy rule in turn and fail if the fixtures still pass")
     args = ap.parse_args()
 
     agent = yaml.safe_load(open(args.agent))
@@ -193,11 +390,12 @@ def main():
             if a[name] != g[name]:
                 failures.append(f"[drift] {name} differs between agent and gateway ({sig} pipeline)")
         print(f"{sig}: agent privacy processors {list(a) or '[]'}; gateway {list(g) or '[]'}")
+    coverage = deleted_key_coverage(agent, args.fixtures, failures)
 
     os.makedirs(args.workdir, exist_ok=True)
     for f in os.listdir(args.workdir):
         os.remove(os.path.join(args.workdir, f))
-    ports = {k: free_port() for k in ("agent", "gateway", "chain", "health")}
+    ports = dict(zip(("agent", "gateway", "chain", "health"), free_ports(4)))
     cfg_path = os.path.join(args.workdir, "privacy-test.yaml")
     with open(cfg_path, "w") as fh:
         yaml.safe_dump(build_config(agent, gateway, args.workdir, ports), fh, sort_keys=False)
@@ -237,12 +435,19 @@ def main():
         checks += compare(path, "span", spans, want["spans"], failures)
         checks += compare(path, "log", logs, want["logs"], failures)
 
+    checks += coverage
+    mutant_note = ""
+    if args.mutants:
+        total, survivors = run_mutants(agent, args, want)
+        for label in survivors:
+            failures.append(f"[mutant] removing this rule changes no expected output (add a fixture): {label}")
+        mutant_note = f"; {total - len(survivors)} of {total} single-rule mutants killed"
     if failures:
-        print(f"telemetry redaction test FAILED: {len(failures)} of {checks} checks")
+        print(f"telemetry redaction test FAILED: {len(failures)} of {checks} checks{mutant_note}")
         for f in failures:
             print("  " + f)
         sys.exit(1)
-    print(f"telemetry redaction test passed: {checks} checks over {len(PATHS)} paths (agent, gateway, chain)")
+    print(f"telemetry redaction test passed: {checks} checks over {len(PATHS)} paths (agent, gateway, chain){mutant_note}")
 
 
 if __name__ == "__main__":

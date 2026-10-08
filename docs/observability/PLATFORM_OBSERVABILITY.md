@@ -121,32 +121,52 @@ Secrets Manager entries (synced by ExternalSecrets): `<env>/observability/grafan
 
 ## Telemetry redaction (Proposed)
 
-Customer identifiers, UUIDs, e-mail addresses, IBANs and card-like numbers must not reach Loki or Tempo. Two
-processors run in the **traces** and **logs** pipelines of the agent
+Customer identifiers, UUIDs in paths, e-mail addresses, IBANs, card-like numbers, phone numbers, Emirates ID
+numbers, bearer and DPoP tokens, JWTs and client IP addresses must not reach Loki or Tempo. Two processors run in
+the **traces** and **logs** pipelines of the agent
 ([`otel-collector-agent.yaml`](../../deploy/values/otel-collector-agent.yaml), after `k8sattributes`) and, as
 defence in depth for clients that send OTLP to the gateway directly, of the gateway
 ([`otel-collector-gateway.yaml`](../../deploy/values/otel-collector-gateway.yaml), before `tail_sampling`).
 Both files carry identical copies; the redaction test fails if they drift.
 
-1. `attributes/privacy` deletes the keys `customer.id`, `customer_id`, `account.id`, `account_id`, `iban`,
-   `national_identity_number`, `payment.id`, `payment_id`, `http.request.header.authorization`,
-   `http.request.header.dpop`.
-2. `transform/privacy` (OTTL, `error_mode: ignore`) masks values in place:
+1. `attributes/privacy` deletes span and log attributes by key:
+   - explicit keys `customer.id`, `customer_id`, `account_id`, `iban`, `payment.id`, `payment_id`;
+   - pattern `^(phone|phone_number|mobile|email|emirates_id|national_identity_number|customerId|accountNumber|account\.id)$`;
+   - credential headers, pattern
+     `^http\.(request|response)\.header\.(authorization|dpop|cookie|set-cookie|x-api-key|proxy-authorization)$`
+     (semconv header attributes are string arrays, which value patterns do not reach).
+2. `transform/privacy` (OTTL, `error_mode: ignore`) masks values in place. The **catch-all** patterns run, in this
+   order, on every span attribute, every span event attribute (`context: spanevent`, e.g. `exception.message`
+   and `exception.stacktrace`), string log bodies, top-level values of map log bodies and every log attribute:
 
-| Value | Pattern (OTTL regex) | Replaced by | Applied to |
+| Value | Pattern (OTTL regex) | Replaced by |
+|---|---|---|
+| Bearer / DPoP token | `(?i)\b(Bearer\|DPoP)\s+[A-Za-z0-9._~+/=-]+` | `Bearer {token}` / `DPoP {token}` |
+| JWT | `eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*` | `{jwt}` |
+| E-mail | `[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}` | `{email}` |
+| Emirates ID | `\b784-?\d{4}-?\d{7}-?\d\b` | `{national_id}` |
+| UAE mobile (with or without `+`) | `(?:\+\|\b)971[ -]?5\d(?:[ -]?\d){7}\b` | `{phone}` |
+| International phone (with `+`) | `\+\d{1,3}[ -]?\d(?:[ -]?\d){6,13}\b` | `{phone}` |
+| IBAN-like | `\b[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]){11,30}\b` | `{iban}` |
+| Card-like number (13-19 digits, first digit 3-6, optional space or dash groups) | `\b[3-6]\d{3}(?:[ -]?\d{4}){2}[ -]?\d{1,7}\b` | `{pan}` |
+| Customer id: `CUST-` + 8 hex characters (covers the legacy `CUST-` + 8 digits) | `\bCUST-[0-9A-Fa-f]{8}\b` | `{customer_id}` |
+
+Field-specific rules:
+
+| Value | Pattern | Replaced by | Applied to |
 |---|---|---|---|
-| Customer id: `CUST-` + 8 hex characters (covers the legacy `CUST-` + 8 digits) | `\bCUST-[0-9A-Fa-f]{8}\b` | `{customer_id}` | span name, `url.path`, `http.target`, `url.full`, every span attribute, log string body, top-level values of a map body, every log attribute |
-| UUID (any case) | `(?i)\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b` | `{uuid}` | span name, `url.path`, `http.target`, `url.full`, log string body |
-| Numeric path segment | `/\d+\b` (log body: `/\d{3,}\b`; `url.full` keeps the character before the slash so the port survives) | `/{id}` | span name, `url.path`, `http.target`, `url.full`, log string body |
-| Query string | `\?.*$` / whole value | `?{query}` / `{query}` | `http.target`, `url.full`, `http.url`; `url.query` is set to `{query}` |
+| Customer id | as above | `{customer_id}` | span name (attributes, URLs included, get the catch-all) |
+| UUID (any case) | `(?i)\b<uuid>\b` | `{uuid}` | span name, `url.path`, `http.target`, `url.full`, `http.url` |
+| UUID as a path segment | `(?i)/<uuid>\b` | `/{uuid}` | string log bodies |
+| Numeric path segment | `/\d+\b` (log body: `/\d{3,}\b`; `url.full` and `http.url` keep the character before the slash so the port survives) | `/{id}` | span name, `url.path`, `http.target`, `url.full`, `http.url`, string log bodies |
+| Query string | `\?.*$` (string log bodies: `\?[^"\s]+`, which also removes URL-encoded values such as `%40` and `%2B`) | `?{query}`; `url.query` is set to `{query}` | `http.target`, `url.full`, `http.url`, string log bodies |
+| Client address in Envoy JSON access logs | `("x_forwarded_for"\s*:\s*")[^"]*`, `("downstream_remote_address"\s*:\s*")[^"]*` | `{ip}` | string log bodies |
 | SQL literals | `'(?:[^']\|'')*'` and `\b\d+(?:\.\d+)?\b` | `'?'` and `?` | `db.statement`, `db.query.text` |
-| E-mail | `[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}` | `{email}` | every span attribute, log string body, top-level values of a map body, every log attribute |
-| IBAN-like | `\b[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]){11,30}\b` | `{iban}` | same as e-mail |
-| Card-like number (13-19 digits, first digit 3-6, optional space or dash groups) | `\b[3-6]\d{3}(?:[ -]?\d{4}){2}[ -]?\d{1,7}\b` | `{pan}` | same as e-mail |
 
 `http.route` is never rewritten: it is already a template and is what dashboards and span metrics group by. The
 catch-all patterns cannot match a route template, and the test asserts it is unchanged. Correlation ids such as
-`x-fapi-interaction-id` stay readable because UUIDs are only masked in paths, span names and string log bodies.
+`x-fapi-interaction-id` stay readable: UUIDs are masked only in span names, URL attributes and, in string log
+bodies, only as path segments (`/<uuid>`), never in `key=value` pairs or JSON fields such as `x_request_id`.
 
 Writing rules: the chart passes `config` through `tpl`, so never use double braces in a statement, and write regex
 capture groups as `$${1}` (the collector reads `${...}` as an environment variable and refuses to start).
@@ -154,11 +174,15 @@ capture groups as `$${1}` (the collector reads `${...}` as an environment variab
 **Test.** [`scripts/validate/otel_privacy_test.py`](../../scripts/validate/otel_privacy_test.py) runs as part of
 `scripts/validate/validate-all.sh charts` for every environment (CI job `obs/manifests`). It takes the agent and
 gateway configs **as rendered by the charts**, keeps their `attributes`, `transform` and `redaction` processors in
-pipeline order, runs them in otelcol-contrib 0.111.0 on loopback and sends the synthetic spans and logs in
+pipeline order, runs them in otelcol-contrib 0.111.0 on loopback and sends the synthetic spans (with an
+`exception` span event) and logs (string body, map body, Envoy JSON access line, deleted keys) in
 [`scripts/validate/testdata/otel-privacy/`](../../scripts/validate/testdata/otel-privacy). It compares every span
-name, span attribute, log body and log attribute with `expected.json` on three paths: agent, gateway direct, and
-agent output re-sent through the gateway (masking must be idempotent). Adding a pattern means adding a fixture
-value and its expected output.
+name, span attribute, span event attribute, log body and log attribute with `expected.json` on three paths:
+agent, gateway direct, and agent output re-sent through the gateway (masking must be idempotent). It also fails
+when a key that `attributes/privacy` deletes (explicit, or spelled out by a delete pattern) has no span and log
+fixture attribute, and, with `--mutants`, when removing any single rule (one action or one OTTL statement) still
+yields the expected output: every rule must be needed by a fixture. Adding a rule means adding a fixture value
+and its expected output.
 
 **Residual risks (not covered by these processors):**
 
@@ -167,14 +191,17 @@ value and its expected output.
   and AMP. This is controlled at the source (Micrometer tags, Istio telemetry) and by review, not by the collector.
 - **Nested map log bodies are masked one level deep.** `replace_all_patterns` on a map body rewrites only its
   top-level string values; nested maps, arrays and non-string values pass through unchanged. String bodies (the
-  usual case for `/var/log/pods` lines) are masked in full.
-- **Not covered by any rule:** resource attributes, span events (for example `exception.message` and
-  `exception.stacktrace`), span links, and instrumentation-scope attributes.
+  usual case for `/var/log/pods` lines, including Envoy's JSON access logs) are masked in full.
+- **Arrays are not masked by value.** Attribute values that are arrays (for example HTTP header attributes other
+  than the deleted credential headers) pass through unchanged.
+- **Not covered by any rule:** resource attributes, span event names, span links, and instrumentation-scope
+  attributes.
 - Pattern limits: customer ids in any other format are masked only where they form a numeric path segment.
-  UUIDs in attributes other than URLs are kept on purpose. In `http.url` only the query string is removed.
-  SQL masking covers single-quoted strings and numbers, not double-quoted or hex literals.
+  UUIDs outside URLs and path segments are kept on purpose. Phone numbers without a `+` are masked only in the
+  UAE mobile format; national ids only in the Emirates ID format. Client IPs are masked only in the two Envoy
+  fields named above. SQL masking covers single-quoted strings and numbers, not double-quoted or hex literals.
 - False positives over-redact rather than leak. There is no Luhn or mod-97 check, so any matching number or
-  uppercase token is masked.
+  uppercase token is masked; any `?` followed by text in a string log body is treated as a query string.
 - `error_mode: ignore` skips a failing statement (the collector logs the error) and lets the record through with
   that statement unapplied.
 - This is masking in transit only. Application stdout, pod log files on the node and data already stored in Loki

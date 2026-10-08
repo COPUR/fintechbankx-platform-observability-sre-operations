@@ -612,7 +612,7 @@ sampling:
 ### Data Protection
 
 **Sensitive Data Handling:**
-1. **PII Masking:** identifiers in span names, URL and SQL attributes and log bodies are masked by the collectors; metrics, span events and resource attributes are not. See [Telemetry redaction](PLATFORM_OBSERVABILITY.md#telemetry-redaction-proposed) for the rules and residual risks
+1. **PII Masking:** identifiers, credentials and client IPs in span names, span and span event attributes, log bodies and log attributes are masked or deleted by the collectors; metrics and resource attributes are not. See [Telemetry redaction](PLATFORM_OBSERVABILITY.md#telemetry-redaction-proposed) for the rules and residual risks
 2. **Encryption:** All data encrypted in transit and at rest
 3. **Access Control:** RBAC for observability components
 4. **Audit Logging:** Complete audit trail for data access
