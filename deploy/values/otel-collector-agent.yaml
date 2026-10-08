@@ -142,6 +142,60 @@ config:
         - {key: payment_id, action: delete}
         - {key: http.request.header.authorization, action: delete}
         - {key: http.request.header.dpop, action: delete}
+    # Masks identifiers left in URLs, SQL, span names and log bodies (http.route kept).
+    # Rules and residual risks: docs/observability/PLATFORM_OBSERVABILITY.md
+    # ("Telemetry redaction"). Keep identical in the agent and gateway values;
+    # scripts/validate/otel_privacy_test.py fails on drift. Values pass through the
+    # chart's tpl: write capture groups as $${1} and never use double braces.
+    transform/privacy:
+      error_mode: ignore
+      trace_statements:
+        - context: span
+          statements:
+            # identifiers in URL and span-name paths; http.route is never touched
+            - replace_pattern(attributes["url.path"], "\\bCUST-[0-9A-Fa-f]{8}\\b", "{customer_id}")
+            - replace_pattern(attributes["url.path"], "(?i)\\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\b", "{uuid}")
+            - replace_pattern(attributes["url.path"], "/\\d+\\b", "/{id}")
+            - replace_pattern(attributes["http.target"], "\\bCUST-[0-9A-Fa-f]{8}\\b", "{customer_id}")
+            - replace_pattern(attributes["http.target"], "(?i)\\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\b", "{uuid}")
+            - replace_pattern(attributes["http.target"], "/\\d+\\b", "/{id}")
+            - replace_pattern(attributes["http.target"], "\\?.*$", "?{query}")
+            - replace_pattern(attributes["url.full"], "\\bCUST-[0-9A-Fa-f]{8}\\b", "{customer_id}")
+            - replace_pattern(attributes["url.full"], "(?i)\\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\b", "{uuid}")
+            - replace_pattern(attributes["url.full"], "([^/])/\\d+\\b", "$${1}/{id}")
+            - replace_pattern(attributes["url.full"], "\\?.*$", "?{query}")
+            - replace_pattern(attributes["http.url"], "\\?.*$", "?{query}")
+            - set(attributes["url.query"], "{query}") where attributes["url.query"] != nil
+            - replace_pattern(name, "\\bCUST-[0-9A-Fa-f]{8}\\b", "{customer_id}")
+            - replace_pattern(name, "(?i)\\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\b", "{uuid}")
+            - replace_pattern(name, "/\\d+\\b", "/{id}")
+            # SQL literals (old and new semconv keys)
+            - replace_pattern(attributes["db.statement"], "'(?:[^']|'')*'", "'?'")
+            - replace_pattern(attributes["db.statement"], "\\b\\d+(?:\\.\\d+)?\\b", "?")
+            - replace_pattern(attributes["db.query.text"], "'(?:[^']|'')*'", "'?'")
+            - replace_pattern(attributes["db.query.text"], "\\b\\d+(?:\\.\\d+)?\\b", "?")
+            # catch-all on every span attribute value (http.route has no match)
+            - replace_all_patterns(attributes, "value", "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}", "{email}")
+            - replace_all_patterns(attributes, "value", "\\b[A-Z]{2}\\d{2}(?:[ ]?[A-Z0-9]){11,30}\\b", "{iban}")
+            - replace_all_patterns(attributes, "value", "\\b[3-6]\\d{3}(?:[ -]?\\d{4}){2}[ -]?\\d{1,7}\\b", "{pan}")
+            - replace_all_patterns(attributes, "value", "\\bCUST-[0-9A-Fa-f]{8}\\b", "{customer_id}")
+      log_statements:
+        - context: log
+          statements:
+            - replace_pattern(body, "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}", "{email}") where IsString(body)
+            - replace_pattern(body, "\\b[A-Z]{2}\\d{2}(?:[ ]?[A-Z0-9]){11,30}\\b", "{iban}") where IsString(body)
+            - replace_pattern(body, "\\b[3-6]\\d{3}(?:[ -]?\\d{4}){2}[ -]?\\d{1,7}\\b", "{pan}") where IsString(body)
+            - replace_pattern(body, "\\bCUST-[0-9A-Fa-f]{8}\\b", "{customer_id}") where IsString(body)
+            - replace_pattern(body, "(?i)\\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\b", "{uuid}") where IsString(body)
+            - replace_pattern(body, "/\\d{3,}\\b", "/{id}") where IsString(body)
+            - replace_all_patterns(body, "value", "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}", "{email}") where IsMap(body)
+            - replace_all_patterns(body, "value", "\\b[A-Z]{2}\\d{2}(?:[ ]?[A-Z0-9]){11,30}\\b", "{iban}") where IsMap(body)
+            - replace_all_patterns(body, "value", "\\b[3-6]\\d{3}(?:[ -]?\\d{4}){2}[ -]?\\d{1,7}\\b", "{pan}") where IsMap(body)
+            - replace_all_patterns(body, "value", "\\bCUST-[0-9A-Fa-f]{8}\\b", "{customer_id}") where IsMap(body)
+            - replace_all_patterns(attributes, "value", "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}", "{email}")
+            - replace_all_patterns(attributes, "value", "\\b[A-Z]{2}\\d{2}(?:[ ]?[A-Z0-9]){11,30}\\b", "{iban}")
+            - replace_all_patterns(attributes, "value", "\\b[3-6]\\d{3}(?:[ -]?\\d{4}){2}[ -]?\\d{1,7}\\b", "{pan}")
+            - replace_all_patterns(attributes, "value", "\\bCUST-[0-9A-Fa-f]{8}\\b", "{customer_id}")
     # Drop probe and scrape spans before they cost anything.
     filter/noise:
       error_mode: ignore
@@ -196,7 +250,7 @@ config:
     pipelines:
       traces:
         receivers: [otlp]
-        processors: [memory_limiter, filter/noise, k8sattributes, attributes/privacy, resource/cluster, batch]
+        processors: [memory_limiter, filter/noise, k8sattributes, attributes/privacy, transform/privacy, resource/cluster, batch]
         exporters: [loadbalancing/traces]
       metrics:
         receivers: [otlp]
@@ -204,5 +258,5 @@ config:
         exporters: [otlp/gateway]
       logs:
         receivers: [otlp, filelog]
-        processors: [memory_limiter, k8sattributes, attributes/privacy, resource/cluster, batch]
+        processors: [memory_limiter, k8sattributes, attributes/privacy, transform/privacy, resource/cluster, batch]
         exporters: [otlp/gateway]
