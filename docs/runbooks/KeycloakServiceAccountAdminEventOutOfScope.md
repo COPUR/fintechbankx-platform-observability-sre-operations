@@ -16,10 +16,25 @@ group `/customers`), and its one sanctioned change is `UPDATE` on a `USER` (the 
   email, logout), `DELETE USER`, `CREATE GROUP_MEMBERSHIP`, role mappings.
 - `disable`: a user update whose representation sets `"enabled": false`.
 - `credentials`: a user update whose representation carries `credentials`.
+- `representation`: any other user update whose representation has a top-level key besides `attributes`: an
+  e-mail or username change, `"enabled": true` (re-enabling a locked user), `requiredActions`, `totp`, or the
+  whole user written back. The allowed identity link sends `{"attributes": {...}}` only.
 
-`disable` and `credentials` need the Keycloak option
-`spi-events-listener--jboss-logging--include-representation=true` (identity repository, Keycloak CR); without it
-those changes look like the allowed update and do not alert.
+**The customer service must send a minimal representation.** The identity link in fintechbankx-customer-profile-kyc
+(`KeycloakIdentityDirectoryAdapter.linkCustomer`) currently GETs the user and PUTs the whole representation back.
+Until it sends only `{"attributes": {...existing attributes plus customer_id}}` (relayed to the customer squad;
+Keycloak's user update leaves absent top-level fields unchanged), the `representation` branch fires on **every**
+identity link. Silence it for the customer service's release window only with that change's ticket, never
+permanently.
+
+**`disable`, `credentials` and `representation` are inactive until the identity Keycloak logs representations.**
+They need, in the identity repository's Keycloak CR (`deploy/kustomize/base/keycloak.yaml`), the options
+`spi-events-listener--jboss-logging--include-representation=true`, `log-console-output=json` and
+`spi-events-listener--jboss-logging--success-level=info`. The include-representation option is on the identity
+branch (not merged at the time of writing). Without it, those changes look like the allowed update and do not
+alert; only the `operation` branch works. Check with
+`scripts/validate/keycloak_events_check.py --keycloak-cr <identity-repo>/deploy/kustomize/base/keycloak.yaml`
+(validate-all runs it when `FBX_IDENTITY_KEYCLOAK_CR` is set).
 
 Labels `actor_client` (internal client id) and `actor_user` (service-account user id) come from the event; Keycloak
 logs ids, not names.

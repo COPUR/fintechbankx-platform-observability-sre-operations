@@ -1,0 +1,12 @@
+# As the identity CR before include-representation (must fail).
+apiVersion: k8s.keycloak.org/v2beta1
+kind: Keycloak
+metadata:
+  name: keycloak
+  namespace: identity
+spec:
+  additionalOptions:
+    - name: log-console-output
+      value: json
+    - name: spi-events-listener--jboss-logging--success-level
+      value: info

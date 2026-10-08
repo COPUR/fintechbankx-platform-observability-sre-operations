@@ -15,7 +15,9 @@
 # Every other admin event by a fintechbankx-realm actor alerts. Operators and
 # the realm import Job act from realm master and are not covered here.
 #
-# The disable and credentials rules need the representation in the log line:
+# The disable, credentials and representation rules need the representation in
+# the log line (scripts/validate/keycloak_events_check.py checks the identity
+# Keycloak CR for it; without it these three branches are inactive):
 # Keycloak option spi-events-listener--jboss-logging--include-representation
 # =true (identity repository, Keycloak CR). Without it a disable or credential
 # change made through PUT /users/{id} looks like the allowed update.
@@ -72,4 +74,25 @@ groups:
         labels:
           <<: *kc-admin-labels
           change: credentials
+        annotations: *kc-admin-annotations
+      # Any other user update that writes more than attributes: e-mail, username,
+      # enabled (re-enable), requiredActions, totp, or the whole representation.
+      # Allowed: {"attributes":{...}} only (attribute values may hold masked
+      # tokens such as {customer_id}). Disable and credentials have their own
+      # branches above and are excluded here, so one event raises one alert.
+      - alert: KeycloakServiceAccountAdminEventOutOfScope
+        expr: |
+          sum by (operation, resource, actor_client, actor_user) (count_over_time(
+            {k8s_namespace_name="identity", fintechbankx_service_id="svc-idn-keycloak-ldap"}
+              |= `"loggerName":"org.keycloak.events"` |= `operationType`
+              | regexp `operationType[=\\"]+(?P<operation>[A-Z_]+)[\\", ]+realmId[=\\"]+[^\\"]*[\\", ]+realmName[=\\"]+(?P<actor_realm>[^\\"]*)[\\", ]+clientId[=\\"]+(?P<actor_client>[^\\"]*)[\\", ]+userId[=\\"]+(?P<actor_user>[^\\"]*)[\\", ]+ipAddress[=\\"]+[^\\"]*[\\", ]+resourceType[=\\"]+(?P<resource>[A-Z_]+)`
+              | actor_realm = "fintechbankx" | operation = "UPDATE" | resource = "USER"
+              |~ `representation[=\\"]+\{`
+              !~ `representation[=\\"]+\{[\\"]+attributes[\\"]+:[ ]*\{(?:[^{}]|\{[a-z_]+\})*\}\}[\\"]`
+              !~ `representation[=\\"]+\{.*[\\"]enabled[\\"]*:[ ]*false`
+              !~ `representation[=\\"]+\{.*[\\"]credentials[\\"]*:`
+            [5m])) > 0
+        labels:
+          <<: *kc-admin-labels
+          change: representation
         annotations: *kc-admin-annotations

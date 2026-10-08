@@ -16,7 +16,10 @@
 # The Grafana SSO check (scripts/validate/grafana_oauth_check.py) compares the
 # rendered [auth.generic_oauth] with client svc-obs-grafana; set
 # FBX_IDENTITY_REALM to the identity repo's realm/fintechbankx-realm.json to
-# check against the realm itself instead of the pinned contract.
+# check against the realm itself instead of the pinned contract. Set
+# FBX_IDENTITY_KEYCLOAK_CR to the identity repo's deploy/kustomize/base/keycloak.yaml
+# to check that Keycloak logs admin-event representations
+# (scripts/validate/keycloak_events_check.py).
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "${ROOT}"
@@ -42,6 +45,13 @@ rules() {
     python3 scripts/validate/loki_rules_test.py
   else
     echo "loki not on PATH: skipping Loki rule test"
+  fi
+  step "identity Keycloak CR logs what the admin-event alert reads"
+  python3 scripts/validate/keycloak_events_check.py --self-test
+  if [ -n "${FBX_IDENTITY_KEYCLOAK_CR:-}" ]; then
+    python3 scripts/validate/keycloak_events_check.py --keycloak-cr "${FBX_IDENTITY_KEYCLOAK_CR}"
+  else
+    echo "FBX_IDENTITY_KEYCLOAK_CR not set: Keycloak CR not checked (set it to the identity repo's deploy/kustomize/base/keycloak.yaml)"
   fi
   if have sloth || [ -n "${SLOTH:-}" ]; then
     step "SLO rules up to date with slo/*.yaml (sloth)"
