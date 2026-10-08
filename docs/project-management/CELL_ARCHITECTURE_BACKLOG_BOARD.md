@@ -10,6 +10,11 @@
 1. Baseline cell architecture plan document added.
 2. Backlog board initialized for execution tracking.
 
+## Proposed in branch claude/platform-deployable-tkl0z7 (not merged)
+
+1. Deployable observability stack, SLO burn alerts per service, runbooks and drill scripts (see docs/observability/PLATFORM_OBSERVABILITY.md).
+2. CI workflow observability-validation (rules, dashboards, manifests, charts).
+
 ## In Progress
 
 1. Define service-level cell boundary and dependency matrix.

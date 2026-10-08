@@ -1,5 +1,10 @@
 # Banking Health Indicators
 
+> **Status: historic (monolith-era design notes), not a description of what this repository deploys.**
+> Metrics, endpoints and components named below were written for `enterprise-loan-management-system` and are
+> mostly not emitted by the extracted services. The current, validated setup is in
+> [PLATFORM_OBSERVABILITY.md](../observability/PLATFORM_OBSERVABILITY.md).
+
 ## Overview
 
 The Enterprise Loan Management System includes comprehensive banking-specific health indicators that extend Spring Boot Actuator to provide detailed insights into critical banking services.

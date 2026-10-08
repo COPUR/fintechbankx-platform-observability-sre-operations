@@ -1,5 +1,10 @@
 # Cross-Region Monitoring Federation
 
+> **Status: historic (monolith-era design notes), not a description of what this repository deploys.**
+> Metrics, endpoints and components named below were written for `enterprise-loan-management-system` and are
+> mostly not emitted by the extracted services. The current, validated setup is in
+> [PLATFORM_OBSERVABILITY.md](../observability/PLATFORM_OBSERVABILITY.md).
+
 ## Overview
 
 The Cross-Region Monitoring Federation system provides comprehensive monitoring and management capabilities across multiple geographical regions for the Enterprise Loan Management System. This system enables unified dashboards, cross-region alert correlation, disaster recovery monitoring, and global observability for enterprise banking operations.

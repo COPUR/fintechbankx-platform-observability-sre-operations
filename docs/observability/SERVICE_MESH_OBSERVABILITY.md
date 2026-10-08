@@ -1,5 +1,10 @@
 # Service Mesh Observability for Enterprise Banking
 
+> **Status: historic (monolith-era design notes), not a description of what this repository deploys.**
+> Metrics, endpoints and components named below were written for `enterprise-loan-management-system` and are
+> mostly not emitted by the extracted services. The current, validated setup is in
+> [PLATFORM_OBSERVABILITY.md](../observability/PLATFORM_OBSERVABILITY.md).
+
 ## Overview
 
 This document describes the comprehensive observability solution implemented for the Enterprise Loan Management System's service mesh architecture. The solution provides distributed tracing, metrics collection, and log aggregation specifically designed for banking applications with regulatory compliance requirements.
