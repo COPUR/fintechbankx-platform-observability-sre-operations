@@ -45,6 +45,21 @@ loki:
               - fintechbankx.service_id
               - k8s.namespace.name
               - k8s.cluster.name
+  # Ruler (backend pods): LogQL alerting rules from ConfigMaps labelled
+  # loki_rule (deploy/kustomize/base/loki-rules/), written by the chart's rules
+  # sidecar to /rules/fake (tenant "fake": auth_enabled is false) and read from
+  # local storage instead of the S3 ruler bucket. Alerts go to the
+  # kube-prometheus-stack Alertmanager like the Prometheus alerts.
+  structuredConfig:
+    ruler:
+      storage:
+        type: local
+        local:
+          directory: /rules
+      rule_path: /var/loki/ruler-scratch
+      alertmanager_url: http://kube-prometheus-stack-alertmanager.observability.svc.cluster.local:9093
+      enable_api: true
+      evaluation_interval: 1m
   compactor:
     retention_enabled: true
     delete_request_store: s3
@@ -76,6 +91,12 @@ backend:
 gateway:
   enabled: true
   replicas: 2
+
+sidecar:
+  rules:
+    enabled: true
+    label: loki_rule
+    folder: /rules/fake
 
 # No in-cluster object store, canary or helm tests in AWS environments.
 minio:

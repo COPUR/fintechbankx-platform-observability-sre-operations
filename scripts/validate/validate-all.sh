@@ -37,6 +37,12 @@ rules() {
   promtool test rules prometheus/tests/*.test.yml
   step "AMP remote write keeps every event-publication alert input"
   python3 scripts/validate/amp_keep_check.py
+  if have loki; then
+    step "Loki alerting rules on Keycloak admin-event fixtures (local Loki)"
+    python3 scripts/validate/loki_rules_test.py
+  else
+    echo "loki not on PATH: skipping Loki rule test"
+  fi
   if have sloth || [ -n "${SLOTH:-}" ]; then
     step "SLO rules up to date with slo/*.yaml (sloth)"
     scripts/rules/generate.sh

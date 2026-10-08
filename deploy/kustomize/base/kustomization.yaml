@@ -1,6 +1,6 @@
 # Platform resources applied after the Helm releases (they need the
 # monitoring.coreos.com CRDs installed by kube-prometheus-stack):
-# monitors, PrometheusRules, Grafana dashboards, YACE.
+# monitors, PrometheusRules, Loki rules, Grafana dashboards, YACE.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: observability
@@ -32,6 +32,13 @@ configMapGenerator:
   - name: yace-config
     files:
       - config.yml=yace/config.yml
+  # Loki alerting rules; the Loki rules sidecar loads ConfigMaps with label loki_rule.
+  - name: loki-rules-identity-admin-events
+    files:
+      - loki-rules/identity-admin-events.yaml
+    options:
+      labels:
+        loki_rule: "1"
   - name: grafana-dashboards-platform
     files:
       - grafana-dashboards/service-red.json

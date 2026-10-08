@@ -86,6 +86,14 @@ Services may also ship their own PodMonitor/PrometheusRule; Prometheus selects t
   provisioned). `OutboxBacklogGrowing` is suppressed while the same service's relay is stalled. AMP remote
   write keeps every raw series these alerts read (`scripts/validate/amp_keep_check.py`).
 
+- Log-based alerts run in the Loki ruler (backend pods; rules from ConfigMaps labelled `loki_rule`, local ruler
+  storage, Alertmanager of kube-prometheus-stack). `KeycloakServiceAccountAdminEventOutOfScope` (critical) fires
+  when a service account of realm `fintechbankx` (only `svc-cus-profile-kyc` holds admin permissions) performs any
+  Keycloak admin event other than a plain `UPDATE` on a `USER`, or a user update that disables the user or sets
+  credentials. Source: the jboss-logging admin-event lines of Keycloak (Keycloak event metrics cover user events
+  only, so Prometheus cannot see admin events). `scripts/validate/loki_rules_test.py` runs the rules in a local
+  Loki on captured event lines.
+
 ### Monolith rules: what was kept
 
 | Monolith rule (source) | Here |
@@ -231,6 +239,11 @@ dashboard and alert history for the drill window. None has been run from this re
 
 ## Known gaps
 
+- Keycloak admin-event alerts: the `disable` and `credentials` cases need
+  `spi-events-listener--jboss-logging--include-representation=true` on the identity Keycloak (identity
+  repository); until then only the operation-based case alerts. Loki to Alertmanager traffic needs a mesh
+  AuthorizationPolicy allowing service account `loki` to reach Alertmanager on 9093 (mesh repository; not
+  verified). Keycloak logs ids, not client names, for the actor.
 - Series names from YACE (`aws_rds_*`, `aws_kafka_*`, `dimension_*` labels) follow YACE conventions but have not
   been compared with a live exporter.
 - `MeshMtlsHandshakeFailures` needs Envoy `ssl` stats included by the mesh (`proxyStatsMatcher`).

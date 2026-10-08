@@ -1,0 +1,72 @@
+# Loki alerting rules (LogQL), evaluated by the Loki ruler (backend pods) and
+# sent to the kube-prometheus-stack Alertmanager. Deployed as ConfigMap
+# loki-rules-identity-admin-events (label loki_rule, kustomization.yaml here),
+# which the Loki chart's rules sidecar writes to /rules/fake (single tenant).
+# Tested by scripts/validate/loki_rules_test.py on the fixtures in
+# scripts/validate/testdata/keycloak-admin-events.yaml.
+#
+# Keycloak admin events: the identity realm stores them (adminEventsEnabled,
+# adminEventsDetailsEnabled) and the jboss-logging listener logs each one at
+# INFO as `operationType=..., realmId, realmName, clientId, userId, ipAddress,
+# resourceType, resourcePath[, representation]`, where realm, client and user
+# are the ACTOR's. In realm fintechbankx only svc-cus-profile-kyc holds admin
+# permissions (FGAP v2: view-members, manage-members on /customers), and its
+# one sanctioned change is UPDATE on a USER (identity link sets customer_id).
+# Every other admin event by a fintechbankx-realm actor alerts. Operators and
+# the realm import Job act from realm master and are not covered here.
+#
+# The disable and credentials rules need the representation in the log line:
+# Keycloak option spi-events-listener--jboss-logging--include-representation
+# =true (identity repository, Keycloak CR). Without it a disable or credential
+# change made through PUT /users/{id} looks like the allowed update.
+# The regexps accept both the raw JSON console line (quotes escaped) and a plain
+# text line.
+groups:
+  - name: fintechbankx-identity-admin-events
+    interval: 1m
+    rules:
+      - alert: KeycloakServiceAccountAdminEventOutOfScope
+        expr: |
+          sum by (operation, resource, actor_client, actor_user) (count_over_time(
+            {k8s_namespace_name="identity", fintechbankx_service_id="svc-idn-keycloak-ldap"}
+              |= `"loggerName":"org.keycloak.events"` |= `operationType`
+              | regexp `operationType[=\\"]+(?P<operation>[A-Z_]+)[\\", ]+realmId[=\\"]+[^\\"]*[\\", ]+realmName[=\\"]+(?P<actor_realm>[^\\"]*)[\\", ]+clientId[=\\"]+(?P<actor_client>[^\\"]*)[\\", ]+userId[=\\"]+(?P<actor_user>[^\\"]*)[\\", ]+ipAddress[=\\"]+[^\\"]*[\\", ]+resourceType[=\\"]+(?P<resource>[A-Z_]+)`
+              | actor_realm = "fintechbankx"
+              | operation != "UPDATE" or resource != "USER"
+            [5m])) > 0
+        labels: &kc-admin-labels
+          severity: critical
+          squad: customer
+          namespace: customer
+          service_id: svc-cus-profile-kyc
+          change: operation
+        annotations: &kc-admin-annotations
+          summary: "A fintechbankx service account (only svc-cus-profile-kyc holds admin permissions) performed {{ $labels.operation }} on {{ $labels.resource }} through the Keycloak admin API; it may only update users."
+          description: "Actor client id {{ $labels.actor_client }}, service-account user id {{ $labels.actor_user }}, change {{ $labels.change }}. Treat as a possible credential compromise of svc-cus-profile-kyc."
+          runbook_url: "https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/KeycloakServiceAccountAdminEventOutOfScope.md"
+      - alert: KeycloakServiceAccountAdminEventOutOfScope
+        expr: |
+          sum by (operation, resource, actor_client, actor_user) (count_over_time(
+            {k8s_namespace_name="identity", fintechbankx_service_id="svc-idn-keycloak-ldap"}
+              |= `"loggerName":"org.keycloak.events"` |= `operationType`
+              | regexp `operationType[=\\"]+(?P<operation>[A-Z_]+)[\\", ]+realmId[=\\"]+[^\\"]*[\\", ]+realmName[=\\"]+(?P<actor_realm>[^\\"]*)[\\", ]+clientId[=\\"]+(?P<actor_client>[^\\"]*)[\\", ]+userId[=\\"]+(?P<actor_user>[^\\"]*)[\\", ]+ipAddress[=\\"]+[^\\"]*[\\", ]+resourceType[=\\"]+(?P<resource>[A-Z_]+)`
+              | actor_realm = "fintechbankx" | operation = "UPDATE" | resource = "USER"
+              |~ `representation[=\\"]+\{.*[\\"]enabled[\\"]*:[ ]*false`
+            [5m])) > 0
+        labels:
+          <<: *kc-admin-labels
+          change: disable
+        annotations: *kc-admin-annotations
+      - alert: KeycloakServiceAccountAdminEventOutOfScope
+        expr: |
+          sum by (operation, resource, actor_client, actor_user) (count_over_time(
+            {k8s_namespace_name="identity", fintechbankx_service_id="svc-idn-keycloak-ldap"}
+              |= `"loggerName":"org.keycloak.events"` |= `operationType`
+              | regexp `operationType[=\\"]+(?P<operation>[A-Z_]+)[\\", ]+realmId[=\\"]+[^\\"]*[\\", ]+realmName[=\\"]+(?P<actor_realm>[^\\"]*)[\\", ]+clientId[=\\"]+(?P<actor_client>[^\\"]*)[\\", ]+userId[=\\"]+(?P<actor_user>[^\\"]*)[\\", ]+ipAddress[=\\"]+[^\\"]*[\\", ]+resourceType[=\\"]+(?P<resource>[A-Z_]+)`
+              | actor_realm = "fintechbankx" | operation = "UPDATE" | resource = "USER"
+              |~ `representation[=\\"]+\{.*[\\"]credentials[\\"]*:`
+            [5m])) > 0
+        labels:
+          <<: *kc-admin-labels
+          change: credentials
+        annotations: *kc-admin-annotations

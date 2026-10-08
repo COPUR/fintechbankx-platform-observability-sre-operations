@@ -14,6 +14,7 @@ One page per alert defined in `prometheus/rules/`. Every alert's `runbook_url` p
 - [KafkaConsumerLagHigh](KafkaConsumerLagHigh.md)
 - [KafkaProducerErrors](KafkaProducerErrors.md)
 - [KafkaUnderReplicatedPartitions](KafkaUnderReplicatedPartitions.md)
+- [KeycloakServiceAccountAdminEventOutOfScope](KeycloakServiceAccountAdminEventOutOfScope.md)
 - [MeshAuthorizationDenials](MeshAuthorizationDenials.md)
 - [MeshMtlsHandshakeFailures](MeshMtlsHandshakeFailures.md)
 - [MeshPlaintextTrafficAccepted](MeshPlaintextTrafficAccepted.md)
