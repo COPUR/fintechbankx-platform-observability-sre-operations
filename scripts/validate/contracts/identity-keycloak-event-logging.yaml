@@ -1,0 +1,25 @@
+# Pinned contract: the identity Keycloak CR options that
+# KeycloakServiceAccountAdminEventOutOfScope (deploy/kustomize/base/loki-rules/
+# identity-admin-events.yaml) depends on. Excerpt of the identity repository's
+# Keycloak CR at the commit in the annotations (branch
+# claude/platform-deployable-tkl0z7, not merged to main at the time of pinning).
+# Not applied anywhere. scripts/validate/keycloak_events_check.py --contract
+# checks it on every validate-all run; --keycloak-cr <identity CR> (optional,
+# FBX_IDENTITY_KEYCLOAK_CR) fails when the identity CR and this file disagree.
+# Re-pin (copy the three values and the commit) when identity changes them.
+apiVersion: k8s.keycloak.org/v2beta1
+kind: Keycloak
+metadata:
+  name: keycloak
+  annotations:
+    fintechbankx.io/pinned-from-repository: fintechbankx-platform-identity-iam-keycloak-ldap
+    fintechbankx.io/pinned-from-path: deploy/kustomize/base/keycloak.yaml
+    fintechbankx.io/pinned-from-commit: 00af3d0eb8da8391859a18024c5a5cdb2505305b
+spec:
+  additionalOptions:
+    - name: log-console-output
+      value: json
+    - name: spi-events-listener--jboss-logging--success-level
+      value: info
+    - name: spi-events-listener--jboss-logging--include-representation
+      value: "true"

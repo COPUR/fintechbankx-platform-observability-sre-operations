@@ -287,7 +287,9 @@ dashboard and alert history for the drill window. None has been run from this re
 - Keycloak admin-event alerts: the `disable`, `credentials` and `representation` cases need
   `spi-events-listener--jboss-logging--include-representation=true` on the identity Keycloak (identity
   repository branch; not merged); until then only the operation-based case alerts.
-  `scripts/validate/keycloak_events_check.py` checks the CR. The `representation` case alerts on every identity
+  `scripts/validate/keycloak_events_check.py --contract` checks the pinned options
+  (`scripts/validate/contracts/identity-keycloak-event-logging.yaml`) on every run, `--keycloak-cr` the identity CR
+  when `FBX_IDENTITY_KEYCLOAK_CR` is set. The `representation` case alerts on every identity
   link until the customer service PUTs only the profile keys (it writes the whole GET representation back today), so
   it is severity warning (tickets, no pager) until that adapter is released and back to critical in the change after. Loki to Alertmanager traffic needs a mesh
   AuthorizationPolicy allowing service account `loki` to reach Alertmanager on 9093 (mesh repository; not

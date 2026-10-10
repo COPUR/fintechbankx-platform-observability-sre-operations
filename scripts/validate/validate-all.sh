@@ -21,7 +21,8 @@
 # check against the realm itself instead of the pinned contract. Set
 # FBX_IDENTITY_KEYCLOAK_CR to the identity repo's deploy/kustomize/base/keycloak.yaml
 # to check that Keycloak logs admin-event representations
-# (scripts/validate/keycloak_events_check.py).
+# (scripts/validate/keycloak_events_check.py); without it the pinned contract
+# scripts/validate/contracts/identity-keycloak-event-logging.yaml is checked.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "${ROOT}"
@@ -60,10 +61,11 @@ rules() {
   fi
   step "identity Keycloak CR logs what the admin-event alert reads"
   python3 scripts/validate/keycloak_events_check.py --self-test
+  python3 scripts/validate/keycloak_events_check.py --contract
   if [ -n "${FBX_IDENTITY_KEYCLOAK_CR:-}" ]; then
     python3 scripts/validate/keycloak_events_check.py --keycloak-cr "${FBX_IDENTITY_KEYCLOAK_CR}"
   else
-    echo "FBX_IDENTITY_KEYCLOAK_CR not set: Keycloak CR not checked (set it to the identity repo's deploy/kustomize/base/keycloak.yaml)"
+    echo "FBX_IDENTITY_KEYCLOAK_CR not set: pinned contract checked, identity Keycloak CR not (set it to the identity repo's deploy/kustomize/base/keycloak.yaml)"
   fi
   if [ -n "${SLOTH:-}" ] || need sloth "the SLO regeneration drift check"; then
     step "SLO rules up to date with slo/*.yaml (sloth)"

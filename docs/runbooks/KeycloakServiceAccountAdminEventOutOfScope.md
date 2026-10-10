@@ -68,9 +68,13 @@ They need, in the identity repository's Keycloak CR (`deploy/kustomize/base/keyc
 `spi-events-listener--jboss-logging--include-representation=true`, `log-console-output=json` and
 `spi-events-listener--jboss-logging--success-level=info`. The include-representation option is on the identity
 branch (not merged at the time of writing). Without it, those changes look like the allowed update and do not
-alert; only the `operation` branch works. Check with
-`scripts/validate/keycloak_events_check.py --keycloak-cr <identity-repo>/deploy/kustomize/base/keycloak.yaml`
-(validate-all runs it when `FBX_IDENTITY_KEYCLOAK_CR` is set).
+alert; only the `operation` branch works. The three options are pinned in this repository as a contract,
+`scripts/validate/contracts/identity-keycloak-event-logging.yaml` (identity commit recorded in its annotations),
+which `scripts/validate/keycloak_events_check.py --contract` checks on every validate-all run. Check the identity
+CR itself with `scripts/validate/keycloak_events_check.py --keycloak-cr <identity-repo>/deploy/kustomize/base/keycloak.yaml`
+(validate-all runs it when `FBX_IDENTITY_KEYCLOAK_CR` is set; it also fails when the CR and the contract
+disagree). The identity repository has no check of its own yet that fails when these options are removed
+(requested from the identity squad).
 
 Labels `actor_client` (internal client id) and `actor_user` (service-account user id) come from the event; Keycloak
 logs ids, not names.

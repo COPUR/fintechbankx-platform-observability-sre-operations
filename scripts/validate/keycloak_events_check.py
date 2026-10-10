@@ -33,6 +33,13 @@ holds admin permissions, FGAP v2 manage-members on /customers):
 E-mail, name and username changes through svc-cus-profile-kyc are accepted
 residual risk owned by the customer squad (docs/runbooks/KeycloakServiceAccountAdminEventOutOfScope.md).
 
+The three options are pinned in this repository as a contract,
+scripts/validate/contracts/identity-keycloak-event-logging.yaml (a Keycloak CR
+excerpt copied from the identity repository at a recorded commit); --contract
+checks it on every run. The cross-repo check (--keycloak-cr) stays optional and
+also fails when the identity CR and the contract disagree on these options.
+
+  keycloak_events_check.py --contract      (pinned contract; validate-all runs it always)
   keycloak_events_check.py --keycloak-cr <identity repo>/deploy/kustomize/base/keycloak.yaml
   keycloak_events_check.py --self-test     (CR fixtures in scripts/validate/testdata/keycloak-cr/,
                                             event fixtures in scripts/validate/testdata/keycloak-admin-events.yaml)
@@ -55,6 +62,30 @@ REQUIRED = {
     "spi-events-listener--jboss-logging--success-level": "info",
     "spi-events-listener--jboss-logging--include-representation": "true",
 }
+
+
+CONTRACT = os.path.join(ROOT, "scripts", "validate", "contracts", "identity-keycloak-event-logging.yaml")
+CONTRACT_PIN = ("repository", "path", "commit")
+
+
+def contract_problems(path=CONTRACT):
+    if not os.path.exists(path):
+        return [f"{os.path.relpath(path, ROOT)}: pinned Keycloak event-logging contract is missing"]
+    out = problems(path)
+    with open(path) as fh:
+        docs = [d for d in yaml.safe_load_all(fh) if d]
+    pin = ((docs[0].get("metadata") or {}).get("annotations") or {}) if docs else {}
+    for k in CONTRACT_PIN:
+        if not pin.get(f"fintechbankx.io/pinned-from-{k}"):
+            out.append(f"{os.path.relpath(path, ROOT)}: annotation fintechbankx.io/pinned-from-{k} is missing")
+    return out
+
+
+def options(path):
+    with open(path) as fh:
+        cr = next(d for d in yaml.safe_load_all(fh) if d and d.get("kind") == "Keycloak")
+    return {o.get("name"): str(o.get("value")).strip().lower()
+            for o in (cr.get("spec") or {}).get("additionalOptions") or []}
 
 
 EVENTS = os.path.join(ROOT, "scripts", "validate", "testdata", "keycloak-admin-events.yaml")
@@ -233,12 +264,25 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--keycloak-cr")
     ap.add_argument("--self-test", action="store_true")
+    ap.add_argument("--contract", action="store_true")
     args = ap.parse_args()
     if args.self_test:
         return self_test()
+    if args.contract:
+        got = contract_problems()
+        if got:
+            print("keycloak-events: contract FAIL\n  " + "\n  ".join(got))
+            return 1
+        print(f"keycloak-events: contract OK {os.path.relpath(CONTRACT, ROOT)} pins "
+              + ", ".join(f"{k}={v}" for k, v in REQUIRED.items()))
+        return 0
     if not args.keycloak_cr:
-        ap.error("--keycloak-cr or --self-test is required")
+        ap.error("--contract, --keycloak-cr or --self-test is required")
     got = problems(args.keycloak_cr)
+    if not got and os.path.exists(CONTRACT):
+        pinned, real = options(CONTRACT), options(args.keycloak_cr)
+        got = [f"{args.keycloak_cr}: {k} is {real.get(k)!r}, the pinned contract says {pinned.get(k)!r}"
+               for k in REQUIRED if real.get(k) != pinned.get(k)]
     if got:
         print("keycloak-events: FAIL (disable, credentials and representation branches of "
               "KeycloakServiceAccountAdminEventOutOfScope would be inactive)\n  " + "\n  ".join(got))
