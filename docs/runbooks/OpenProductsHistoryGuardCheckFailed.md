@@ -71,9 +71,30 @@ act on.
 - Hold every release of `open-products-catalog-service` to this environment. Do not set
   `historyGuardCheck.breakGlassTicket` to get past the gate without an approved change ticket.
 - **Guard not intact, no approved change:** treat it as a security incident. Keep the evidence (Job logs,
-  `fbx_history_guard.event` rows, the database audit log) before anyone re-arms. The DBA restores the guard with the
-  products repository's runbook (`docs/migration/RUNBOOK-EXTRACT-of-open-products-catalog.md`, section 2.3) and
-  `fbx_history_guard.arm('<ticket>')`, which must return `armed, intact`.
+  `fbx_history_guard.event` and `fbx_history_guard.armed` rows, the database audit log) before anyone changes the
+  guard. The DBA restores it as the cluster admin (the products repository's
+  `db/bootstrap/history-guard.sql` and `docs/migration/RUNBOOK-EXTRACT-of-open-products-catalog.md`, section 2.3).
+  `arm()` refuses while the guard is armed, and the guard is usually still armed when the answer is not
+  `DISARMED` (`verify()` checks the triggers before the arming state), so the step depends on the answer:
+  - `EVENT TRIGGERS MISSING OR DISABLED`: do not call `arm()`. If the triggers are disabled, re-enable them with
+    plain `ENABLE` (not `ENABLE ALWAYS` or `ENABLE REPLICA`, which `verify()` does not accept):
+    `ALTER EVENT TRIGGER fbx_history_guard_ddl ENABLE;` and `ALTER EVENT TRIGGER fbx_history_guard_drop ENABLE;`.
+    If one is missing, re-run `db/bootstrap/history-guard.sql`; it refuses only when `verify()` answers
+    `armed, intact` or `CHANGED SINCE ARMED`, and it keeps the recorded arming state.
+  - `GUARD STATE NOT APPEND-ONLY`: re-run `db/bootstrap/history-guard.sql`, which re-creates the guard-state
+    triggers to fire ALWAYS. An `ALTER TABLE` on `fbx_history_guard.armed` or `.event` is refused while the guard is
+    armed. While those triggers were off, the guard's own rows could have been rewritten: compare them with the
+    audit log.
+  - After either of the two, run `SELECT fbx_history_guard.verify();` again. If it now answers
+    `CHANGED SINCE ARMED`, something changed while the triggers were off: go on with the next item.
+  - `CHANGED SINCE ARMED`: `arm()` and the bootstrap both refuse. Find the change in the audit log and undo it.
+    An undo that brings the protected objects back to the recorded state can pass the event trigger (revoking an
+    added grant does), and `verify()` answers `armed, intact` again. If the event trigger refuses the undo,
+    `SELECT fbx_history_guard.disarm('<ticket>');`, undo, then `SELECT fbx_history_guard.arm('<ticket>');`.
+    `arm()` records whatever state it finds as the new baseline: disarm and arm over a change that was not undone
+    only when that change is approved under a change ticket and reviewed, never just to clear the alert.
+  - `DISARMED`: check the history objects first, because `arm()` records whatever state it finds as the
+    baseline. Then `SELECT fbx_history_guard.arm('<ticket>');`, which must return `armed, intact`.
 - **Approved break-glass in progress:** finish the sequence in that runbook (disarm, hand back only if needed,
   deploy, arm).
 - **The check could not run:** fix the credential, CA bundle, egress or database problem from Diagnose step 2.
