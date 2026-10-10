@@ -393,6 +393,20 @@ alertmanager:
             - receiver: open-finance-tickets
               matchers: ['severity =~ "critical|warning"']
               repeat_interval: 12h
+        # Open Data squad (open-products-catalog-service): its services run in
+        # namespace open-finance, so it is reached by label squad only; the
+        # open-finance namespace fallback above stays with the open-finance squad.
+        - receiver: "null"
+          matchers: ['squad = "open-data"']
+          continue: true
+          routes:
+            - receiver: open-data-pager
+              matchers: ['severity = "critical"']
+              repeat_interval: 30m
+              continue: true
+            - receiver: open-data-tickets
+              matchers: ['severity =~ "critical|warning"']
+              repeat_interval: 12h
         - receiver: "null"
           matchers: ['squad = "platform"']
           continue: true
@@ -523,6 +537,18 @@ alertmanager:
         slack_configs:
           - api_url_file: /etc/alertmanager/secrets/alertmanager-receivers/open-finance-slack-webhook-url
             channel: "#fbx-open-finance-alerts"
+            send_resolved: true
+            title: *slack-title
+            text: *slack-text
+      - name: open-data-pager
+        pagerduty_configs:
+          - routing_key_file: /etc/alertmanager/secrets/alertmanager-receivers/open-data-pagerduty-routing-key
+            severity: critical
+            send_resolved: true
+      - name: open-data-tickets
+        slack_configs:
+          - api_url_file: /etc/alertmanager/secrets/alertmanager-receivers/open-data-slack-webhook-url
+            channel: "#fbx-open-data-alerts"
             send_resolved: true
             title: *slack-title
             text: *slack-text

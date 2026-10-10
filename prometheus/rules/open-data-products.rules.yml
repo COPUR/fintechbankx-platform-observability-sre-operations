@@ -1,0 +1,48 @@
+# Open Data squad: the history-guard check of the products catalog
+# (fintechbankx-openfinance-open-data-products-catalog, chart
+# open-products-catalog-service, templates/history-guard-check.yaml).
+# Two workloads run fbx_history_guard.verify() as the service's runtime role
+# and exit non-zero unless it answers "armed, intact":
+#   CronJob open-products-catalog-service-history-guard-check, every 15
+#     minutes. Its Jobs are named <cronjob>-<scheduled minutes>, and a Job
+#     made by hand with `kubectl create job --from=cronjob/...` can have any
+#     name, so they are matched by owner (kube_job_owner), not by name.
+#   Job open-products-catalog-service-history-guard-gate, a Helm pre-upgrade
+#     hook with no owner, matched by its exact name.
+# Both run in namespace open-finance with backoffLimit 0, so one failed pod
+# fails the Job. kube-state-metrics then reports kube_job_status_failed{reason}
+# = 1 for the reason that applies (BackoffLimitExceeded: the check exited
+# non-zero; DeadlineExceeded: it ran past activeDeadlineSeconds 300).
+# The alert fires while the failed Job object exists: the CronJob keeps its
+# last 3 failed Jobs (failedJobsHistoryLimit) and the gate stays until the next
+# upgrade attempt, so a later successful run does not clear it. A failed check
+# means the history guard may have been off; someone has to find out why
+# before deleting the failed Job (runbook). A failing scheduled verify() on an
+# environment is a release blocker for it, hence critical (pages).
+# Routing: kube-state-metrics series carry no squad, and the namespace fallback
+# for open-finance reaches the open-finance squad, not the Open Data squad that
+# owns the catalog, so the rule sets squad and service_id itself.
+groups:
+  - name: fintechbankx-open-data-products
+    rules:
+      - alert: OpenProductsHistoryGuardCheckFailed
+        expr: |
+          max by (namespace, job_name, reason) (
+            (
+              kube_job_status_failed{namespace="open-finance", job_name="open-products-catalog-service-history-guard-gate"}
+              or
+              (
+                kube_job_status_failed{namespace="open-finance"}
+                and on (namespace, job_name)
+                kube_job_owner{namespace="open-finance", owner_kind="CronJob", owner_name="open-products-catalog-service-history-guard-check"}
+              )
+            ) > 0
+          )
+        labels:
+          severity: critical
+          squad: open-data
+          service_id: svc-of-open-products-catalog
+        annotations:
+          summary: 'History-guard check Job {{ $labels.job_name }} failed in {{ $labels.namespace }}{{ with $labels.reason }} ({{ . }}){{ end }}: the open-products-catalog history guard may not be armed and intact, and releases to this environment are blocked.'
+          description: 'fbx_history_guard.verify() did not answer "armed, intact" as the runtime role, or the check could not run to the end. Until the cause is known the append-only product history may be unprotected: do not promote or upgrade open-products-catalog-service in {{ $labels.namespace }}. The alert stays until the failed Job is deleted after the investigation.'
+          runbook_url: "https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OpenProductsHistoryGuardCheckFailed.md"

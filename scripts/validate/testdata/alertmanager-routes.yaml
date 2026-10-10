@@ -33,6 +33,12 @@ cases:
   - name: open-finance squad
     labels: {alertname: OutboxEventsParked, severity: critical, squad: open-finance, namespace: open-finance}
     receivers: [open-finance-pager, open-finance-tickets, sre-pager, sre-tickets]
+  - name: products history-guard check failure pages the Open Data squad, not the open-finance namespace squad
+    labels: {alertname: OpenProductsHistoryGuardCheckFailed, severity: critical, squad: open-data, namespace: open-finance, service_id: svc-of-open-products-catalog, job_name: open-products-catalog-service-history-guard-check-29123456, reason: BackoffLimitExceeded}
+    receivers: [open-data-pager, open-data-tickets, sre-pager, sre-tickets]
+  - name: open-data squad warning is a ticket
+    labels: {alertname: SomeOpenDataWarning, severity: warning, squad: open-data, namespace: open-finance}
+    receivers: [open-data-tickets, sre-tickets]
   - name: platform squad
     labels: {alertname: KafkaUnderReplicatedPartitions, severity: critical, squad: platform}
     receivers: [platform-pager, platform-tickets, sre-pager, sre-tickets]

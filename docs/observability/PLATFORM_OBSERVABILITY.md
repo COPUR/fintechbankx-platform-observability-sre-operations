@@ -85,8 +85,8 @@ Services may also ship their own PodMonitor/PrometheusRule; Prometheus selects t
   registered counter (a counter is new only with no sample in the preceding hour, so a missed scrape does not
   re-raise old counts), and carry `squad` = the service's own `squad` metric tag, or its namespace when a series has none
   (the scrape config never sets `squad`; `scripts/validate/scrape_labels_check.py` enforces it). Alertmanager routes on `squad` (or on the namespace when an alert
-  has no `squad`) to per-squad receivers for lending, payments, customer, risk, compliance, open-finance and
-  platform, paging on `critical` and ticketing `critical|warning` inside each; `team="security"` (the Keycloak
+  has no `squad`) to per-squad receivers for lending, payments, customer, risk, compliance, open-finance,
+  open-data (label only: its services share namespace `open-finance`) and platform, paging on `critical` and ticketing `critical|warning` inside each; `team="security"` (the Keycloak
   admin-event alert) goes to the platform squad's receivers as a stand-in until a security on-call receiver is
   named, with the customer squad copied. The SRE pager and ticket receivers stay a backstop for
   every alert. Receiver endpoints are operator-filled secrets (see the runbooks README);
@@ -101,6 +101,14 @@ Services may also ship their own PodMonitor/PrometheusRule; Prometheus selects t
   aggregate by `namespace`, `squad`, `service_id` (and `reason`), so no other tag reaches Alertmanager; Micrometer
   tags on these gauges carry no identifiers. Routed to the lending squad (`squad=lending` tag, else namespace
   `lending`); kept in AMP remote write.
+- Products catalog history guard (`prometheus/rules/open-data-products.rules.yml`): `OpenProductsHistoryGuardCheckFailed`
+  (critical) fires when kube-state-metrics reports `kube_job_status_failed > 0` for a Job in namespace
+  `open-finance` that is owned by CronJob `open-products-catalog-service-history-guard-check` (the 15-minute
+  `fbx_history_guard.verify()` check; matched by `kube_job_owner`, so hand-run Jobs count too) or is the
+  pre-upgrade gate Job `open-products-catalog-service-history-guard-gate`. A failed scheduled check blocks releases
+  to that environment, so it pages. It sets `squad=open-data` and `service_id=svc-of-open-products-catalog`
+  itself (the series carry no squad, and namespace `open-finance` would reach the open-finance squad), and stays
+  firing until the failed Job is deleted after the investigation (runbook).
 
 - Log-based alerts run in the Loki ruler (backend pods; rules from ConfigMaps labelled `loki_rule`, local ruler
   storage, Alertmanager of kube-prometheus-stack). `KeycloakServiceAccountAdminEventOutOfScope` (critical) fires
@@ -157,7 +165,7 @@ Buckets `fintechbankx-<env>-obs-traces`, `fintechbankx-<env>-obs-logs-chunks`, `
 Secrets Manager entries (synced by ExternalSecrets): `<env>/observability/grafana-admin`,
 `<env>/observability-grafana/oidc-client` (property `client_secret`), `<env>/observability/alertmanager-receivers`
 (`slack-webhook-url`, `pagerduty-routing-key`, `deadman-webhook-url`, and per team `<team>-pagerduty-routing-key`,
-`<team>-slack-webhook-url` for lending, payments, customer, risk, compliance, open-finance, platform), `<env>/observability/grafana-db`
+`<team>-slack-webhook-url` for lending, payments, customer, risk, compliance, open-finance, open-data, platform), `<env>/observability/grafana-db`
 (staging, prod; `GF_DATABASE_*`).
 
 ## Telemetry redaction (Proposed)
