@@ -33,8 +33,12 @@ holds admin permissions, FGAP v2 manage-members on /customers):
 E-mail and name changes through svc-cus-profile-kyc (the profile fields its
 linkCustomer PUT carries) are residual risk accepted for now by the project owner
 (decision card, 2026-10-10; docs/runbooks/KeycloakServiceAccountAdminEventOutOfScope.md).
-The fixtures that show them carry ACCEPTED_RISK word for word in their names.
-Everything else above still alerts.
+--self-test fails when a fintechbankx profile-only user update that does not
+alert and carries email, firstName or lastName lacks ACCEPTED_RISK word for word
+in its fixture name, unless it is one of the WRITE_BACK fixtures named in this
+script; when a fixture whose name has the marker would still pass with the
+marker dropped; and when no marked fixture shows an e-mail change and a name
+change. Everything else above still alerts.
 
 The three options are pinned in this repository as a contract,
 scripts/validate/contracts/identity-keycloak-event-logging.yaml (a Keycloak CR
@@ -104,13 +108,25 @@ ATTR_VALUE = re.compile(r'(?:[^{}"\\]|\{[a-z_]+\})*')
 # Owner decision (decision card, 2026-10-10, option "Accept for now"): an e-mail
 # change, and a change of the name fields the linkCustomer PUT carries, through
 # svc-cus-profile-kyc does not alert. Fixtures that show such a change carry this
-# marker word for word in their names; a fixture name that mentions residual
-# risk without it (for example the old "proposed residual risk") fails.
+# marker word for word in their names (except WRITE_BACK below); a fixture name
+# that mentions residual risk without it (for example the old "proposed residual
+# risk") fails.
 ACCEPTED_RISK = "accepted residual risk, owner decision card 2026-10-10"
 ACCEPTED_MUST_SHOW = {
     "e-mail change": lambda rep: "email" in rep,
     "name change": lambda rep: bool({"firstName", "lastName"} & set(rep)),
 }
+# Every fintechbankx profile-only user update that does not alert and whose
+# representation carries email, firstName or lastName shows the accepted change
+# (the rule cannot tell a write-back from a change), so its fixture name carries
+# ACCEPTED_RISK. The only exceptions are these write-back fixtures, named exactly:
+# the body the profile-only customer adapter sends, before and after the collector.
+WRITE_BACK = (
+    "the body the profile-only customer adapter sends (username, firstName, lastName, email, emailVerified, "
+    "attributes)",
+    "collector output of the body the profile-only customer adapter sends (username, email, firstName, lastName, "
+    "emailVerified, attributes; names and e-mail masked)",
+)
 
 # Changes that must alert; each needs at least one alerting fixture.
 MUST_COVER = {
@@ -203,9 +219,14 @@ def collector_messages():
     return out
 
 
-def event_fixture_problems(path=EVENTS):
+def load_event_cases(path=EVENTS):
     with open(path) as fh:
-        cases = yaml.safe_load(fh)["cases"]
+        return yaml.safe_load(fh)["cases"]
+
+
+def event_fixture_problems(path=EVENTS, cases=None):
+    if cases is None:
+        cases = load_event_cases(path)
     out = []
     covered = {k: False for k in MUST_COVER}
     allowed_profile = False
@@ -221,6 +242,11 @@ def event_fixture_problems(path=EVENTS):
                 covered[k] = covered[k] or pred(event)
         if event and got is None and isinstance(event["rep"], dict) and PROFILE_STRINGS <= set(event["rep"]):
             allowed_profile = True
+        if (want is None and event and event["realm"] == "fintechbankx" and profile_only(event["rep"])
+                and any(pred(event["rep"]) for pred in ACCEPTED_MUST_SHOW.values())
+                and ACCEPTED_RISK not in c["name"] and c["name"] not in WRITE_BACK):
+            out.append(f"event fixture '{c['name']}': shows an e-mail or name change that does not alert without "
+                       f"'{ACCEPTED_RISK}' in its name (and is not a WRITE_BACK fixture)")
         if "residual risk" in c["name"] and ACCEPTED_RISK not in c["name"]:
             out.append(f"event fixture '{c['name']}': mentions residual risk without '{ACCEPTED_RISK}'")
         if ACCEPTED_RISK in c["name"]:
@@ -230,6 +256,8 @@ def event_fixture_problems(path=EVENTS):
             else:
                 for k, pred in ACCEPTED_MUST_SHOW.items():
                     accepted[k] = accepted[k] or pred(event["rep"])
+    names = {c["name"] for c in cases}
+    out += [f"event fixtures: WRITE_BACK names '{n}', which no case has" for n in WRITE_BACK if n not in names]
     out += [f"event fixtures: no alerting case covers {k}" for k, ok in covered.items() if not ok]
     # The collector masks names and e-mail in representations; the rule must see
     # the masked lines exactly as the redaction test says the collector writes them.
@@ -245,6 +273,20 @@ def event_fixture_problems(path=EVENTS):
     if len(collector_messages()) < 2:
         out.append("redaction fixtures: fewer than two Keycloak admin-event cases in otel-privacy/expected.json")
     return out, len(cases)
+
+
+def marker_mutant_problems(cases):
+    """Each fixture that carries ACCEPTED_RISK must need it: with the marker dropped
+    from its name (and nothing else changed) event_fixture_problems must fail."""
+    out = []
+    for i, c in enumerate(cases):
+        if ACCEPTED_RISK not in c["name"]:
+            continue
+        mutated = [dict(x) for x in cases]
+        mutated[i]["name"] = c["name"].replace(f" ({ACCEPTED_RISK})", "").replace(ACCEPTED_RISK, "")
+        if not event_fixture_problems(cases=mutated)[0]:
+            out.append(f"event fixture '{c['name']}': dropping '{ACCEPTED_RISK}' from its name goes unnoticed")
+    return out
 
 
 def problems(path):
@@ -276,8 +318,10 @@ def self_test():
             fails.append(f"self-test {os.path.basename(f)}: should fail, passed")
     if len(files) < 2:
         fails.append("fewer than two CR fixtures")
-    event_fails, n_events = event_fixture_problems()
+    cases = load_event_cases()
+    event_fails, n_events = event_fixture_problems(cases=cases)
     fails += event_fails
+    fails += marker_mutant_problems(cases)
     if fails:
         print("keycloak-events: self-test FAILED\n  " + "\n  ".join(fails))
         return 1

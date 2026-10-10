@@ -68,7 +68,9 @@ cases:
   # customer service PUTs the profile back unchanged. E-mail and name changes
   # through this client are residual risk accepted for now by the project owner
   # (decision card, 2026-10-10; runbook). keycloak_events_check.py --self-test
-  # requires the marker below word for word in these fixtures' names.
+  # requires the marker below word for word in the name of every such case that
+  # carries email, firstName or lastName, except its WRITE_BACK cases (the
+  # adapter body, here and as collector output below).
   - name: e-mail changed through a user update (accepted residual risk, owner decision card 2026-10-10)
     logger: org.keycloak.events
     message: 'operationType="UPDATE", realmId="00000000-0000-4000-8000-000000000001", realmName="fintechbankx", clientId="00000000-0000-4000-8000-0000000000c1", userId="00000000-0000-4000-8000-0000000000a1", ipAddress="127.0.0.6", resourceType="USER", resourcePath="users/{uuid}", representation="{\"email\":\"{email}\"}"'

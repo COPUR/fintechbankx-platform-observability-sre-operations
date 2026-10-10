@@ -54,9 +54,13 @@ customer's e-mail, and the name fields its `linkCustomer` PUT carries, without a
 alerting: credential resets (`reset-password`, `credentials` in a representation or path), disable, delete,
 logout, required actions (`execute-actions-email`, `requiredActions`), role or group changes, and anything
 outside the `/customers` members (`change=operation`, `disable`, `credentials`, `representation` above).
-`scripts/validate/keycloak_events_check.py --self-test` fails if a fixture that shows the accepted changes does
-not carry `accepted residual risk, owner decision card 2026-10-10` in its name, or if any change outside this
-scope stops alerting.
+`scripts/validate/keycloak_events_check.py --self-test` fails if any change outside this scope stops alerting,
+and it holds the fixture names to the decision: every fixture of a profile-only user update by the fintechbankx
+realm that does not alert and carries `email`, `firstName` or `lastName` must carry
+`accepted residual risk, owner decision card 2026-10-10` word for word in its name, except the two write-back
+fixtures named in the script (`WRITE_BACK`: the body the profile-only customer adapter sends, before and after
+the collector); a marked fixture must still fail the check with the marker dropped; and the marked fixtures
+together must show an e-mail change and a name change.
 
 Routing is unchanged: platform receivers (security stand-in) with the customer squad copied. A separate decision
 card (2026-10-08, "Keycloak permission"), which asks for a human sign-off on the remaining `manage-members`
