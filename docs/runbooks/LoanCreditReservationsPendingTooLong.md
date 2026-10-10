@@ -14,8 +14,10 @@ the pods). The metric is Proposed: the loan service does not export it in a push
 
 ## Impact
 
-Disbursements or repayments that depend on those reservations are delayed. If they cannot complete, they turn into
-LoanCreditReservationOperatorAttention.
+Disbursements or repayments that depend on those reservations are delayed. Rows the loan service's sweep cannot
+settle (the customer service never confirmed the reserve or release) stay in this gauge; they do not move to
+LoanCreditReservationOperatorAttention, whose only reason is `release_exceeds_reservation`. While the count does
+not drain, the customer's available credit shown by the customer service may be wrong.
 
 ## Diagnose
 

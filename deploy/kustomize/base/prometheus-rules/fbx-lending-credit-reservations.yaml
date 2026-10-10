@@ -21,7 +21,7 @@ spec:
         severity: warning
       annotations:
         summary: '{{ $labels.service_id }} (squad {{ $labels.squad }}) has {{ printf "%.0f" $value }} credit reservation(s) waiting for an operator, reason {{ $labels.reason }}.'
-        description: The loan service could not settle these reservations with the customer service on its own (unconfirmed - the customer service never confirmed a reserve or release; release_exceeds_reservation - a release asked for more than was reserved). Customer credit may be held or freed wrongly until an operator reconciles them.
+        description: The loan service could not settle these reservations with the customer service on its own (release_exceeds_reservation - a release asked for more than was reserved). Customer credit may be held or freed wrongly until an operator reconciles them.
         runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/LoanCreditReservationOperatorAttention.md
     - alert: LoanCreditReservationsPendingTooLong
       expr: |

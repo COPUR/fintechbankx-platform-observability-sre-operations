@@ -5,19 +5,16 @@ rule_files:
 evaluation_interval: 1m
 
 tests:
-  - name: a credit reservation needing an operator warns the lending squad, once per reason
+  - name: a credit reservation needing an operator warns the lending squad once
     interval: 1m
     input_series:
       # Two pods export the same database-backed gauge: one alert, value not doubled.
-      - series: 'loan_credit_reservations_operator{namespace="lending",squad="lending",service="svc-ln-loan-lifecycle",service_id="svc-ln-loan-lifecycle",app="loan-lifecycle-service",pod="l-1",reason="unconfirmed"}'
-        values: '0 0 0 1 1 1 1 1 1 1 1 0 0'
-      - series: 'loan_credit_reservations_operator{namespace="lending",squad="lending",service="svc-ln-loan-lifecycle",service_id="svc-ln-loan-lifecycle",app="loan-lifecycle-service",pod="l-2",reason="unconfirmed"}'
-        values: '0 0 0 1 1 1 1 1 1 1 1 0 0'
-      # No squad tag: the namespace routes it.
-      - series: 'loan_credit_reservations_operator{namespace="lending",service_id="svc-ln-loan-lifecycle",pod="l-1",reason="release_exceeds_reservation"}'
-        values: '0 0 0 0 0 2 2 2 2 2 2 2 2'
+      - series: 'loan_credit_reservations_operator{namespace="lending",squad="lending",service="svc-ln-loan-lifecycle",service_id="svc-ln-loan-lifecycle",app="loan-lifecycle-service",pod="l-1",reason="release_exceeds_reservation"}'
+        values: '0 0 0 1 1 1 1 1 2 2 2 0 0'
+      - series: 'loan_credit_reservations_operator{namespace="lending",squad="lending",service="svc-ln-loan-lifecycle",service_id="svc-ln-loan-lifecycle",app="loan-lifecycle-service",pod="l-2",reason="release_exceeds_reservation"}'
+        values: '0 0 0 1 1 1 1 1 2 2 2 0 0'
       # Without the pod's service id label the series is not evaluated (like every per-service rule).
-      - series: 'loan_credit_reservations_operator{namespace="lending",pod="x-1",reason="unconfirmed"}'
+      - series: 'loan_credit_reservations_operator{namespace="lending",pod="x-1",reason="release_exceeds_reservation"}'
         values: '5x12'
     alert_rule_test:
       - eval_time: 3m
@@ -31,11 +28,12 @@ tests:
               squad: lending
               namespace: lending
               service_id: svc-ln-loan-lifecycle
-              reason: unconfirmed
+              reason: release_exceeds_reservation
             exp_annotations:
-              summary: svc-ln-loan-lifecycle (squad lending) has 1 credit reservation(s) waiting for an operator, reason unconfirmed.
-              description: The loan service could not settle these reservations with the customer service on its own (unconfirmed - the customer service never confirmed a reserve or release; release_exceeds_reservation - a release asked for more than was reserved). Customer credit may be held or freed wrongly until an operator reconciles them.
+              summary: svc-ln-loan-lifecycle (squad lending) has 1 credit reservation(s) waiting for an operator, reason release_exceeds_reservation.
+              description: The loan service could not settle these reservations with the customer service on its own (release_exceeds_reservation - a release asked for more than was reserved). Customer credit may be held or freed wrongly until an operator reconciles them.
               runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/LoanCreditReservationOperatorAttention.md
+      # a second reservation needs the operator: same alert, new value
       - eval_time: 10m
         alertname: LoanCreditReservationOperatorAttention
         exp_alerts:
@@ -44,22 +42,25 @@ tests:
               squad: lending
               namespace: lending
               service_id: svc-ln-loan-lifecycle
-              reason: unconfirmed
-            exp_annotations:
-              summary: svc-ln-loan-lifecycle (squad lending) has 1 credit reservation(s) waiting for an operator, reason unconfirmed.
-              description: The loan service could not settle these reservations with the customer service on its own (unconfirmed - the customer service never confirmed a reserve or release; release_exceeds_reservation - a release asked for more than was reserved). Customer credit may be held or freed wrongly until an operator reconciles them.
-              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/LoanCreditReservationOperatorAttention.md
-          - exp_labels:
-              severity: warning
-              squad: lending
-              namespace: lending
-              service_id: svc-ln-loan-lifecycle
               reason: release_exceeds_reservation
             exp_annotations:
               summary: svc-ln-loan-lifecycle (squad lending) has 2 credit reservation(s) waiting for an operator, reason release_exceeds_reservation.
-              description: The loan service could not settle these reservations with the customer service on its own (unconfirmed - the customer service never confirmed a reserve or release; release_exceeds_reservation - a release asked for more than was reserved). Customer credit may be held or freed wrongly until an operator reconciles them.
+              description: The loan service could not settle these reservations with the customer service on its own (release_exceeds_reservation - a release asked for more than was reserved). Customer credit may be held or freed wrongly until an operator reconciles them.
               runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/LoanCreditReservationOperatorAttention.md
-      # the operator reconciled the unconfirmed ones
+      # the operator reconciled them
+      - eval_time: 12m
+        alertname: LoanCreditReservationOperatorAttention
+        exp_alerts: []
+
+  - name: a credit reservation needing an operator without a squad tag is routed by the namespace
+    interval: 1m
+    input_series:
+      - series: 'loan_credit_reservations_operator{namespace="lending",service_id="svc-ln-loan-lifecycle",pod="l-1",reason="release_exceeds_reservation"}'
+        values: '0 0 0 0 0 2 2 2 2 2 2 2 2'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: LoanCreditReservationOperatorAttention
+        exp_alerts: []
       - eval_time: 12m
         alertname: LoanCreditReservationOperatorAttention
         exp_alerts:
@@ -71,7 +72,7 @@ tests:
               reason: release_exceeds_reservation
             exp_annotations:
               summary: svc-ln-loan-lifecycle (squad lending) has 2 credit reservation(s) waiting for an operator, reason release_exceeds_reservation.
-              description: The loan service could not settle these reservations with the customer service on its own (unconfirmed - the customer service never confirmed a reserve or release; release_exceeds_reservation - a release asked for more than was reserved). Customer credit may be held or freed wrongly until an operator reconciles them.
+              description: The loan service could not settle these reservations with the customer service on its own (release_exceeds_reservation - a release asked for more than was reserved). Customer credit may be held or freed wrongly until an operator reconciles them.
               runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/LoanCreditReservationOperatorAttention.md
 
   - name: credit reservations pending for 10 minutes warn the lending squad; a gap restarts the clock
@@ -130,7 +131,7 @@ tests:
     input_series:
       - series: 'outbox_oldest_pending_age_seconds{namespace="lending",service_id="svc-ln-loan-lifecycle",pod="l-1"}'
         values: '0x80'
-      - series: 'loan_credit_reservations_operator{namespace="lending",service_id="svc-ln-loan-lifecycle",pod="l-1",reason="unconfirmed"}'
+      - series: 'loan_credit_reservations_operator{namespace="lending",service_id="svc-ln-loan-lifecycle",pod="l-1",reason="release_exceeds_reservation"}'
         values: '0x80'
       # a second pod exporting outbox metrics without the gauges (old image during a rollout): the
       # service has the signal, so nothing is missing

@@ -10,7 +10,7 @@ cases:
     labels: {alertname: OutboxRelayStalled, severity: critical, squad: lending, namespace: lending, service_id: svc-ln-loan-lifecycle}
     receivers: [lending-pager, lending-tickets, sre-pager, sre-tickets]
   - name: lending credit reservation needing an operator is a lending ticket
-    labels: {alertname: LoanCreditReservationOperatorAttention, severity: warning, squad: lending, namespace: lending, service_id: svc-ln-loan-lifecycle, reason: unconfirmed}
+    labels: {alertname: LoanCreditReservationOperatorAttention, severity: warning, squad: lending, namespace: lending, service_id: svc-ln-loan-lifecycle, reason: release_exceeds_reservation}
     receivers: [lending-tickets, sre-tickets]
   - name: pending lending credit reservations without a squad tag reach lending through the namespace
     labels: {alertname: LoanCreditReservationsPendingTooLong, severity: warning, namespace: lending, service_id: svc-ln-loan-lifecycle}

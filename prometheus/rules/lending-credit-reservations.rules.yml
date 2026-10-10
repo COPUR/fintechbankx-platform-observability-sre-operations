@@ -6,8 +6,9 @@
 # writing; names as agreed with the lending squad):
 #   loan_credit_reservations_operator{reason}  gauge loan.credit.reservations.operator,
 #                                              reservations an operator must settle;
-#                                              reason e.g. unconfirmed,
-#                                              release_exceeds_reservation
+#                                              reason release_exceeds_reservation
+#                                              (rows the loan service's sweep cannot
+#                                              settle stay in ..._pending)
 #   loan_credit_reservations_pending           gauge loan.credit.reservations.pending,
 #                                              reservations still waiting for the
 #                                              customer service's answer
@@ -35,7 +36,7 @@ groups:
           severity: warning
         annotations:
           summary: '{{ $labels.service_id }} (squad {{ $labels.squad }}) has {{ printf "%.0f" $value }} credit reservation(s) waiting for an operator, reason {{ $labels.reason }}.'
-          description: "The loan service could not settle these reservations with the customer service on its own (unconfirmed - the customer service never confirmed a reserve or release; release_exceeds_reservation - a release asked for more than was reserved). Customer credit may be held or freed wrongly until an operator reconciles them."
+          description: "The loan service could not settle these reservations with the customer service on its own (release_exceeds_reservation - a release asked for more than was reserved). Customer credit may be held or freed wrongly until an operator reconciles them."
           runbook_url: "https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/LoanCreditReservationOperatorAttention.md"
       # for 10m on the instant gauge: the count was above zero at every
       # evaluation for 10 minutes (not necessarily the same reservation); one

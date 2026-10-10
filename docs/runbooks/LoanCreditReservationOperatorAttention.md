@@ -11,9 +11,13 @@ The loan service (`svc-ln-loan-lifecycle`) reports credit reservations with the 
 that need an operator: gauge `loan_credit_reservations_operator` (Micrometer `loan.credit.reservations.operator`)
 above zero for one minute, one alert per `reason`:
 
-- `unconfirmed`: a reserve or release whose outcome the customer service has not confirmed.
-- `release_exceeds_reservation`: a release asked for more credit than the loan had reserved.
-- any other reason the loan service adds alerts the same way.
+- `release_exceeds_reservation`: a release asked for more credit than the loan had reserved. This is the only
+  reason the loan service exports.
+- any other reason the loan service adds later alerts the same way.
+
+A reserve or release the customer service has not confirmed is not an operator reason: the loan service's sweep
+keeps retrying it, and rows it cannot settle show in `loan_credit_reservations_pending`
+([LoanCreditReservationsPendingTooLong](LoanCreditReservationsPendingTooLong.md)).
 
 The value is the number of reservations (max over the service's pods; the gauge counts rows in the loan database).
 The metric is Proposed: the loan service does not export it in a pushed branch yet, so this alert stays silent
@@ -39,11 +43,10 @@ or over-reserve.
 
 ## Mitigate
 
-- Customer service was unavailable: once it is back, follow the loan service's reconciliation steps in its
-  extraction runbook (`docs/migration/RUNBOOK-EXTRACT-ln-loan-lifecycle.md` in the loan repository); the gauge falls
-  to zero when the rows are settled.
 - `release_exceeds_reservation`: do not re-send the release. The lending squad compares the loan's reserved amount
   with the customer service's position and corrects it with the customer squad.
+- The gauge falls to zero when the rows are settled through the loan service's reconciliation steps (extraction
+  runbook `docs/migration/RUNBOOK-EXTRACT-ln-loan-lifecycle.md` in the loan repository).
 - Never edit reservation rows or the customer's credit outside the services' own reconciliation paths.
 
 ## Escalate
