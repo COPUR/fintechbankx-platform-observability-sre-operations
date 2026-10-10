@@ -4,7 +4,7 @@ alert reads.
 
 deploy/values/kube-prometheus-stack-amp.yaml.gotmpl keeps only the series its
 writeRelabelConfigs regex matches. The outbox, Kafka-client and consumer-group
-alerts must be reproducible from AMP (cross-cluster dashboards, AMP ruler,
+alerts and the lending credit-reservation alerts must be reproducible from AMP (cross-cluster dashboards, AMP ruler,
 incident review after the in-cluster TSDB is gone), so every raw metric those
 rules select has to pass the keep regex. Recorded series (name with a colon)
 are kept by `.+:.+` and are not checked here.
@@ -19,7 +19,7 @@ import sys
 
 import yaml
 
-GROUPS = {"fintechbankx-outbox", "fintechbankx-kafka-clients"}
+GROUPS = {"fintechbankx-outbox", "fintechbankx-kafka-clients", "fintechbankx-lending-credit-reservations"}
 RULES = {"service_id_consumer_group:kafka_estimated_max_time_lag_seconds:max", "KafkaConsumerGroupStuck"}
 WORDS = set("""sum max min avg count group stddev stdvar topk bottomk quantile count_values rate irate increase
 delta idelta deriv predict_linear changes resets label_replace label_join histogram_quantile absent absent_over_time

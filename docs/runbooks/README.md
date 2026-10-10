@@ -39,6 +39,8 @@ an inline endpoint.
 - [KafkaProducerErrors](KafkaProducerErrors.md)
 - [KafkaUnderReplicatedPartitions](KafkaUnderReplicatedPartitions.md)
 - [KeycloakServiceAccountAdminEventOutOfScope](KeycloakServiceAccountAdminEventOutOfScope.md)
+- [LoanCreditReservationOperatorAttention](LoanCreditReservationOperatorAttention.md)
+- [LoanCreditReservationsPendingTooLong](LoanCreditReservationsPendingTooLong.md)
 - [MeshAuthorizationDenials](MeshAuthorizationDenials.md)
 - [MeshMtlsHandshakeFailures](MeshMtlsHandshakeFailures.md)
 - [MeshPlaintextTrafficAccepted](MeshPlaintextTrafficAccepted.md)

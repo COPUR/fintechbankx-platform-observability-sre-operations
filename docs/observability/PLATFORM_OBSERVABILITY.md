@@ -92,6 +92,13 @@ Services may also ship their own PodMonitor/PrometheusRule; Prometheus selects t
   every alert. Receiver endpoints are operator-filled secrets (see the runbooks README);
   `scripts/validate/alertmanager_routes_test.py` checks the routing with `amtool config routes test`. `OutboxBacklogGrowing` is suppressed while the same service's relay is stalled. AMP remote
   write keeps every raw series these alerts read (`scripts/validate/amp_keep_check.py`).
+- Lending credit reservations (`prometheus/rules/lending-credit-reservations.rules.yml`, Proposed metrics of the
+  loan service, not yet exported by a pushed loan branch): `LoanCreditReservationOperatorAttention` (warning,
+  `loan_credit_reservations_operator{reason} > 0` for 1 minute, one alert per `reason`) and
+  `LoanCreditReservationsPendingTooLong` (warning, `loan_credit_reservations_pending > 0` for 10 minutes). Both
+  aggregate by `namespace`, `squad`, `service_id` (and `reason`), so no other tag reaches Alertmanager; Micrometer
+  tags on these gauges carry no identifiers. Routed to the lending squad (`squad=lending` tag, else namespace
+  `lending`); kept in AMP remote write.
 
 - Log-based alerts run in the Loki ruler (backend pods; rules from ConfigMaps labelled `loki_rule`, local ruler
   storage, Alertmanager of kube-prometheus-stack). `KeycloakServiceAccountAdminEventOutOfScope` (critical) fires
@@ -284,6 +291,8 @@ dashboard and alert history for the drill window. None has been run from this re
 - `MeshMtlsHandshakeFailures` needs Envoy `ssl` stats included by the mesh (`proxyStatsMatcher`).
 - `envoy_listener_ssl_connection_error` and Istio standard metric names assume Istio 1.2x defaults.
 - Latency SLOs use Micrometer default buckets until services publish SLO buckets.
+- `loan_credit_reservations_operator` and `loan_credit_reservations_pending` are not exported by any pushed branch
+  of the loan service yet; the lending alerts stay silent until they are (names as agreed with the lending squad).
 - Grafana falls back to per-pod SQLite when `grafana-database` is absent (dev); staging/prod need the database.
 - The helmfile path that downloads charts from the chart repositories runs only in CI; it was validated locally
   with the same chart versions unpacked from their GitHub release tarballs.

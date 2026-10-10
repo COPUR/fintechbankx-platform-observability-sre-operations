@@ -9,6 +9,12 @@ cases:
   - name: critical lending alert pages the lending squad and the SRE backstop
     labels: {alertname: OutboxRelayStalled, severity: critical, squad: lending, namespace: lending, service_id: svc-ln-loan-lifecycle}
     receivers: [lending-pager, lending-tickets, sre-pager, sre-tickets]
+  - name: lending credit reservation needing an operator is a lending ticket
+    labels: {alertname: LoanCreditReservationOperatorAttention, severity: warning, squad: lending, namespace: lending, service_id: svc-ln-loan-lifecycle, reason: unconfirmed}
+    receivers: [lending-tickets, sre-tickets]
+  - name: pending lending credit reservations without a squad tag reach lending through the namespace
+    labels: {alertname: LoanCreditReservationsPendingTooLong, severity: warning, namespace: lending, service_id: svc-ln-loan-lifecycle}
+    receivers: [lending-tickets, sre-tickets]
   - name: warning payments alert is a ticket for payments
     labels: {alertname: OutboxEventsParked, severity: warning, squad: payments, namespace: payments}
     receivers: [payments-tickets, sre-tickets]

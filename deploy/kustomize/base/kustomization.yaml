@@ -20,6 +20,7 @@ resources:
   - prometheus-rules/fbx-aws-managed-services.yaml
   - prometheus-rules/fbx-mesh.yaml
   - prometheus-rules/fbx-observability-pipeline.yaml
+  - prometheus-rules/fbx-lending-credit-reservations.yaml
   - prometheus-rules/fbx-slo-svc-ln-loan-lifecycle.yaml
   - prometheus-rules/fbx-slo-svc-pay-initiation-settlement.yaml
   - prometheus-rules/fbx-slo-svc-cus-profile-kyc.yaml
