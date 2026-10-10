@@ -66,8 +66,8 @@ cases:
   # profile: username, email, firstName, lastName, emailVerified, attributes.
   # Keycloak 26 nulls e-mail and names on an attributes-only PUT, so the
   # customer service PUTs the profile back unchanged; e-mail and name changes
-  # through this client are accepted residual risk (runbook).
-  - name: e-mail changed through a user update (accepted residual risk, customer squad)
+  # through this client are proposed residual risk (not in force until signed; runbook).
+  - name: e-mail changed through a user update (proposed residual risk, customer squad)
     logger: org.keycloak.events
     message: 'operationType="UPDATE", realmId="00000000-0000-4000-8000-000000000001", realmName="fintechbankx", clientId="00000000-0000-4000-8000-0000000000c1", userId="00000000-0000-4000-8000-0000000000a1", ipAddress="127.0.0.6", resourceType="USER", resourcePath="users/{uuid}", representation="{\"email\":\"{email}\"}"'
     expect: none
@@ -75,7 +75,7 @@ cases:
     logger: org.keycloak.events
     message: 'operationType="UPDATE", realmId="00000000-0000-4000-8000-000000000001", realmName="fintechbankx", clientId="00000000-0000-4000-8000-0000000000c1", userId="00000000-0000-4000-8000-0000000000a1", ipAddress="127.0.0.6", resourceType="USER", resourcePath="users/{uuid}", representation="{\"username\":\"{name}\",\"firstName\":\"{name}\",\"lastName\":\"{name}\",\"email\":\"{email}\",\"emailVerified\":true,\"attributes\":{\"customer_id\":[\"{customer_id}\"],\"locale\":[\"en\"]}}"'
     expect: none
-  - name: profile update with names changed and e-mail not verified (accepted residual risk)
+  - name: profile update with names changed and e-mail not verified (proposed residual risk)
     logger: org.keycloak.events
     message: 'operationType="UPDATE", realmId="00000000-0000-4000-8000-000000000001", realmName="fintechbankx", clientId="00000000-0000-4000-8000-0000000000c1", userId="00000000-0000-4000-8000-0000000000a1", ipAddress="127.0.0.6", resourceType="USER", resourcePath="users/{uuid}", representation="{\"username\":\"{name}\",\"firstName\":\"{name}\",\"lastName\":\"{name}\",\"email\":\"{email}\",\"emailVerified\":false,\"attributes\":{}}"'
     expect: none

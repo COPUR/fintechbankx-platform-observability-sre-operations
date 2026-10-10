@@ -73,8 +73,10 @@ alert; only the `operation` branch works. The three options are pinned in this r
 which `scripts/validate/keycloak_events_check.py --contract` checks on every validate-all run. Check the identity
 CR itself with `scripts/validate/keycloak_events_check.py --keycloak-cr <identity-repo>/deploy/kustomize/base/keycloak.yaml`
 (validate-all runs it when `FBX_IDENTITY_KEYCLOAK_CR` is set; it also fails when the CR and the contract
-disagree). The identity repository has no check of its own yet that fails when these options are removed
-(requested from the identity squad).
+disagree). On the identity side, `scripts/validation/test/keycloak-cr.test.mjs` in the identity repository
+(`npm test`) is the guard on their removal: it fails when `include-representation` is no longer `true` or the
+jboss-logging success and error levels change (`info`, `warn`). It is on the same identity branch, not merged at
+the time of writing; `log-console-output=json` is checked only by the contract here.
 
 Labels `actor_client` (internal client id) and `actor_user` (service-account user id) come from the event; Keycloak
 logs ids, not names.

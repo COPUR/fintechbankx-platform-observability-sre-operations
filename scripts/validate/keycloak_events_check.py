@@ -30,8 +30,9 @@ holds admin permissions, FGAP v2 manage-members on /customers):
     (username, email, firstName, lastName, emailVerified, attributes), or a value
     the rule cannot read as such                               -> change=representation
   - UPDATE USER with a profile-only representation, or none    -> no alert
-E-mail, name and username changes through svc-cus-profile-kyc are accepted
-residual risk owned by the customer squad (docs/runbooks/KeycloakServiceAccountAdminEventOutOfScope.md).
+E-mail, name and username changes through svc-cus-profile-kyc are proposed
+residual risk (not in force until signed), proposed for the customer squad to own
+(docs/runbooks/KeycloakServiceAccountAdminEventOutOfScope.md).
 
 The three options are pinned in this repository as a contract,
 scripts/validate/contracts/identity-keycloak-event-logging.yaml (a Keycloak CR
