@@ -90,7 +90,8 @@ Services may also ship their own PodMonitor/PrometheusRule; Prometheus selects t
   admin-event alert) goes to the platform squad's receivers as a stand-in until a security on-call receiver is
   named, with the customer squad copied. The SRE pager and ticket receivers stay a backstop for
   every alert. Receiver endpoints are operator-filled secrets (see the runbooks README);
-  `scripts/validate/alertmanager_routes_test.py` checks the routing with `amtool config routes test`. `OutboxBacklogGrowing` is suppressed while the same service's relay is stalled. AMP remote
+  `scripts/validate/alertmanager_routes_test.py` checks the routing with `amtool config routes test` and the
+  inhibit rules against a throw-away Alertmanager. `OutboxBacklogGrowing` is suppressed while the same service's relay is stalled. AMP remote
   write keeps every raw series these alerts read (`scripts/validate/amp_keep_check.py`).
 - Lending credit reservations (`prometheus/rules/lending-credit-reservations.rules.yml`, Proposed metrics of the
   loan service, not yet exported by a pushed loan branch): `LoanCreditReservationOperatorAttention` (warning,
@@ -109,7 +110,8 @@ Services may also ship their own PodMonitor/PrometheusRule; Prometheus selects t
   pre-upgrade gate Job `open-products-catalog-service-history-guard-gate`. A failed scheduled check blocks releases
   to that environment, so it pages. It sets `squad=open-data` and `service_id=svc-of-open-products-catalog`
   itself (the series carry no squad, and namespace `open-finance` would reach the open-finance squad), and stays
-  firing until the failed Job is deleted after the investigation (runbook).
+  firing until the failed Job is deleted after the investigation (runbook). While it fires, an Alertmanager inhibit
+  rule mutes the default `KubeJobFailed` for the same `namespace` and `job_name`.
 
 - Log-based alerts run in the Loki ruler (backend pods; rules from ConfigMaps labelled `loki_rule`, local ruler
   storage, Alertmanager of kube-prometheus-stack). `KeycloakServiceAccountAdminEventOutOfScope` (critical) fires

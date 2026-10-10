@@ -29,13 +29,16 @@ gh_dl "prometheus/prometheus/releases/download/v${PROMETHEUS_VERSION}/sha256sums
 tar -xzf "${TMP}/${f}" -C "${TMP}" "prometheus-${PROMETHEUS_VERSION}.linux-amd64/promtool"
 install "${TMP}/prometheus-${PROMETHEUS_VERSION}.linux-amd64/promtool" "${BIN}/promtool"
 
-echo "amtool ${ALERTMANAGER_VERSION}"
+echo "amtool and alertmanager ${ALERTMANAGER_VERSION}"
 f="alertmanager-${ALERTMANAGER_VERSION}.linux-amd64.tar.gz"
 gh_dl "prometheus/alertmanager/releases/download/v${ALERTMANAGER_VERSION}/${f}" "${TMP}/${f}"
 gh_dl "prometheus/alertmanager/releases/download/v${ALERTMANAGER_VERSION}/sha256sums.txt" "${TMP}/am.sha256"
 (cd "${TMP}" && grep " ${f}\$" am.sha256 | sha256sum -c -)
-tar -xzf "${TMP}/${f}" -C "${TMP}" "alertmanager-${ALERTMANAGER_VERSION}.linux-amd64/amtool"
+tar -xzf "${TMP}/${f}" -C "${TMP}" "alertmanager-${ALERTMANAGER_VERSION}.linux-amd64/amtool" \
+  "alertmanager-${ALERTMANAGER_VERSION}.linux-amd64/alertmanager"
 install "${TMP}/alertmanager-${ALERTMANAGER_VERSION}.linux-amd64/amtool" "${BIN}/amtool"
+# alertmanager runs the inhibition cases (scripts/validate/alertmanager_routes_test.py)
+install "${TMP}/alertmanager-${ALERTMANAGER_VERSION}.linux-amd64/alertmanager" "${BIN}/alertmanager"
 
 echo "sloth ${SLOTH_VERSION}"
 gh_dl "slok/sloth/releases/download/v${SLOTH_VERSION}/sloth-linux-amd64" "${TMP}/sloth"

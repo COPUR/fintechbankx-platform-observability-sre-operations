@@ -57,3 +57,42 @@ cases:
   - name: info alerts stay silent
     labels: {alertname: SomeInfo, severity: info, squad: lending}
     receivers: ["null"]
+
+# Inhibition cases: each case's alerts are posted together, as firing, to a
+# throw-away Alertmanager running this config; `inhibited` is whether the
+# inhibit_rules mute that alert (GET /api/v2/alerts status.inhibitedBy).
+# KubeJobFailed is the kube-prometheus-stack default rule (kube_job_failed > 0
+# for 15m, severity warning, labels namespace, job_name, condition).
+inhibit_cases:
+  - name: a failed history-guard check Job mutes the default KubeJobFailed for the same Job
+    alerts:
+      - labels: {alertname: OpenProductsHistoryGuardCheckFailed, severity: critical, squad: open-data, namespace: open-finance, service_id: svc-of-open-products-catalog, job_name: open-products-catalog-service-history-guard-check-29123456, reason: BackoffLimitExceeded}
+        inhibited: false
+      - labels: {alertname: KubeJobFailed, severity: warning, namespace: open-finance, job_name: open-products-catalog-service-history-guard-check-29123456, condition: "true", job: kube-state-metrics, instance: ksm-1}
+        inhibited: true
+  - name: a failed history-guard gate Job (no reason label) mutes KubeJobFailed for the gate
+    alerts:
+      - labels: {alertname: OpenProductsHistoryGuardCheckFailed, severity: critical, squad: open-data, namespace: open-finance, service_id: svc-of-open-products-catalog, job_name: open-products-catalog-service-history-guard-gate}
+        inhibited: false
+      - labels: {alertname: KubeJobFailed, severity: warning, namespace: open-finance, job_name: open-products-catalog-service-history-guard-gate, condition: "true", job: kube-state-metrics, instance: ksm-1}
+        inhibited: true
+  - name: the history-guard alert does not mute KubeJobFailed for another Job or another namespace
+    alerts:
+      - labels: {alertname: OpenProductsHistoryGuardCheckFailed, severity: critical, squad: open-data, namespace: open-finance, service_id: svc-of-open-products-catalog, job_name: open-products-catalog-service-history-guard-check-29123456, reason: BackoffLimitExceeded}
+        inhibited: false
+      - labels: {alertname: KubeJobFailed, severity: warning, namespace: open-finance, job_name: consent-authorization-service-expiry-29123456, condition: "true", job: kube-state-metrics, instance: ksm-1}
+        inhibited: false
+      - labels: {alertname: KubeJobFailed, severity: warning, namespace: lending, job_name: open-products-catalog-service-history-guard-check-29123456, condition: "true", job: kube-state-metrics, instance: ksm-1}
+        inhibited: false
+  - name: KubeJobFailed for the history-guard Job alone stays (no source alert, for example its rule not loaded)
+    alerts:
+      - labels: {alertname: KubeJobFailed, severity: warning, namespace: open-finance, job_name: open-products-catalog-service-history-guard-check-29123456, condition: "true", job: kube-state-metrics, instance: ksm-1}
+        inhibited: false
+  - name: ServiceAllInstancesDown mutes the scrape and SLO burn alerts of the same service only (existing rule)
+    alerts:
+      - labels: {alertname: ServiceAllInstancesDown, severity: critical, namespace: lending, service_id: svc-ln-loan-lifecycle}
+        inhibited: false
+      - labels: {alertname: SLOAvailabilityBudgetBurn, severity: critical, namespace: lending, service_id: svc-ln-loan-lifecycle}
+        inhibited: true
+      - labels: {alertname: SLOAvailabilityBudgetBurn, severity: critical, namespace: payments, service_id: svc-pay-initiation-settlement}
+        inhibited: false

@@ -24,8 +24,9 @@ reads a file from the Secret `alertmanager-receivers`, which ExternalSecrets syn
 `deadman-webhook-url` for SRE). A missing key leaves that receiver failing (`alertmanager_notifications_failed_total`)
 while the SRE backstop still gets the alert. Until a squad confirms its receivers, treat the SRE on-call as the
 first responder. `scripts/validate/alertmanager_routes_test.py` (run by `validate-all.sh rules`) checks the
-routing cases in `scripts/validate/testdata/alertmanager-routes.yaml` with `amtool config routes test` and fails on
-an inline endpoint.
+routing cases in `scripts/validate/testdata/alertmanager-routes.yaml` with `amtool config routes test`, the
+inhibition cases in the same file against a throw-away Alertmanager (`/api/v2/alerts` `status.inhibitedBy`), and fails
+on an inline endpoint.
 
 - [AuroraCpuHigh](AuroraCpuHigh.md)
 - [AuroraFreeableMemoryLow](AuroraFreeableMemoryLow.md)

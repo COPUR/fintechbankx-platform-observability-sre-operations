@@ -31,8 +31,10 @@ clears when someone deletes the failed Job after the investigation (Mitigate).
 Routing: kube-state-metrics series carry no squad, so the rule sets `squad=open-data` and
 `service_id=svc-of-open-products-catalog`. Alertmanager sends it to `open-data-pager` and `open-data-tickets`, not
 to the `open-finance` namespace squad. The kube-prometheus-stack default `KubeJobFailed` (warning) also fires for
-the same Job after 15 minutes and reaches the open-finance squad through the namespace; this alert is the one to
-act on.
+the same Job after 15 minutes; an Alertmanager inhibit rule mutes it while this alert fires for the same
+`namespace` and `job_name` (`deploy/values/kube-prometheus-stack.yaml`, tested by the inhibition cases in
+`scripts/validate/testdata/alertmanager-routes.yaml`), so the open-finance squad does not get a second ticket.
+This alert is the one to act on.
 
 ## Impact
 

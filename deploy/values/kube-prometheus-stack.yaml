@@ -448,6 +448,12 @@ alertmanager:
       - source_matchers: ['alertname = "InfoInhibitor"']
         target_matchers: ['severity = "info"']
         equal: [namespace]
+      # The products history-guard check alert (Open Data squad, critical) is the
+      # one to act on for its Jobs; the default KubeJobFailed for the same Job
+      # (warning, reaches the open-finance namespace squad) is muted.
+      - source_matchers: ['alertname = "OpenProductsHistoryGuardCheckFailed"']
+        target_matchers: ['alertname = "KubeJobFailed"']
+        equal: [namespace, job_name]
     receivers:
       - name: "null"
       - name: deadman

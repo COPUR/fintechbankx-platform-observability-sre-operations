@@ -4,10 +4,10 @@
 #   scripts/validate/validate-all.sh [rules|dashboards|manifests|charts|all]
 #
 # Tools (CI installs pinned versions; locally put them on PATH):
-#   promtool 2.54.1, amtool 0.27.0, sloth 0.11.0, yace 0.61.2, otelcol-contrib 0.111.0,
+#   promtool 2.54.1, amtool and alertmanager 0.27.0, sloth 0.11.0, yace 0.61.2, otelcol-contrib 0.111.0,
 #   loki 3.1.1, tempo 2.6.0,
 #   helm 3.16, helmfile 0.169.1, kustomize 5.x, kubeconform 0.6.x, python3 + PyYAML.
-# A missing sloth, loki, tempo or otelcol-contrib fails the run. On a local run
+# A missing sloth, loki, tempo, otelcol-contrib or alertmanager fails the run. On a local run
 # only, FBX_SKIP_MISSING_TOOLS=1 skips those steps instead (ignored when CI=true).
 # charts: renders the helmfile per environment, validates the collector, Loki and
 # Tempo configs and runs the telemetry redaction test (scripts/validate/otel_privacy_test.py,
@@ -74,9 +74,13 @@ rules() {
   fi
   step "alert metadata, runbooks and rendered PrometheusRule CRs"
   python3 scripts/rules/rules_tool.py check
-  step "amtool check-config and routing cases (alertmanager.config from kube-prometheus-stack values)"
+  step "amtool check-config, routing cases and inhibition cases (alertmanager.config from kube-prometheus-stack values)"
   python3 -c 'import sys,yaml; v=yaml.safe_load(open("deploy/values/kube-prometheus-stack.yaml")); yaml.safe_dump(v["alertmanager"]["config"], sys.stdout)' > "${OUT}/alertmanager.yaml"
-  python3 scripts/validate/alertmanager_routes_test.py --config "${OUT}/alertmanager.yaml"
+  if need alertmanager "the Alertmanager inhibition cases"; then
+    python3 scripts/validate/alertmanager_routes_test.py --config "${OUT}/alertmanager.yaml"
+  else
+    python3 scripts/validate/alertmanager_routes_test.py --config "${OUT}/alertmanager.yaml" --skip-inhibit
+  fi
 }
 
 dashboards() {
