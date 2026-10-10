@@ -33,12 +33,17 @@ holds admin permissions, FGAP v2 manage-members on /customers):
 E-mail and name changes through svc-cus-profile-kyc (the profile fields its
 linkCustomer PUT carries) are residual risk accepted for now by the project owner
 (decision card, 2026-10-10; docs/runbooks/KeycloakServiceAccountAdminEventOutOfScope.md).
+Writes of username or emailVerified (and attributes) are silent too, but NOT
+accepted: they stay open with the decision card of 2026-10-08.
 --self-test fails when a fintechbankx profile-only user update that does not
-alert and carries email, firstName or lastName lacks ACCEPTED_RISK word for word
-in its fixture name, unless it is one of the WRITE_BACK fixtures named in this
-script; when a fixture whose name has the marker would still pass with the
-marker dropped; and when no marked fixture shows an e-mail change and a name
-change. Everything else above still alerts.
+alert writes username or emailVerified and lacks OPEN_RISK word for word in its
+fixture name, or writes neither, carries email, firstName or lastName and lacks
+ACCEPTED_RISK, unless it is one of the WRITE_BACK fixtures named in this script;
+when ACCEPTED_RISK marks a fixture that writes username or emailVerified; when a
+fixture whose name has either marker would still pass with that marker dropped;
+and when the marked fixtures do not show an e-mail change, a name change, a
+username write and an e-mail change marked verified. Everything else above
+still alerts.
 
 The three options are pinned in this repository as a contract,
 scripts/validate/contracts/identity-keycloak-event-logging.yaml (a Keycloak CR
@@ -119,14 +124,27 @@ ACCEPTED_MUST_SHOW = {
 # Every fintechbankx profile-only user update that does not alert and whose
 # representation carries email, firstName or lastName shows the accepted change
 # (the rule cannot tell a write-back from a change), so its fixture name carries
-# ACCEPTED_RISK. The only exceptions are these write-back fixtures, named exactly:
-# the body the profile-only customer adapter sends, before and after the collector.
+# ACCEPTED_RISK, or OPEN_RISK when it also writes username or emailVerified. The
+# only exceptions are these write-back fixtures, named exactly: the body the
+# profile-only customer adapter sends, before and after the collector.
 WRITE_BACK = (
     "the body the profile-only customer adapter sends (username, firstName, lastName, email, emailVerified, "
     "attributes)",
     "collector output of the body the profile-only customer adapter sends (username, email, firstName, lastName, "
     "emailVerified, attributes; names and e-mail masked)",
 )
+# Not accepted (decision card, 2026-10-10, covers e-mail and name changes only):
+# the allow-list is also silent when svc-cus-profile-kyc writes username or
+# emailVerified, for example a new e-mail with emailVerified true, which skips
+# the realm's e-mail verification. These stay open with the decision card of
+# 2026-10-08 ("Keycloak permission"). Fixtures that show such a write carry this
+# marker word for word in their names instead of ACCEPTED_RISK (except WRITE_BACK).
+OPEN_RISK = "not accepted, open with decision card 2026-10-08"
+OPEN_KEYS = {"username", "emailVerified"}
+OPEN_MUST_SHOW = {
+    "username write": lambda rep: "username" in rep,
+    "e-mail change marked verified": lambda rep: "email" in rep and rep.get("emailVerified") is True,
+}
 
 # Changes that must alert; each needs at least one alerting fixture.
 MUST_COVER = {
@@ -232,6 +250,7 @@ def event_fixture_problems(path=EVENTS, cases=None):
     covered = {k: False for k in MUST_COVER}
     allowed_profile = False
     accepted = {k: False for k in ACCEPTED_MUST_SHOW}
+    open_shown = {k: False for k in OPEN_MUST_SHOW}
     for c in cases:
         event = parse_event(c["logger"], c["message"])
         want = None if c["expect"] == "none" else (c["expect"]["change"], c["expect"]["operation"], c["expect"]["resource"])
@@ -243,20 +262,31 @@ def event_fixture_problems(path=EVENTS, cases=None):
                 covered[k] = covered[k] or pred(event)
         if event and got is None and isinstance(event["rep"], dict) and PROFILE_STRINGS <= set(event["rep"]):
             allowed_profile = True
-        if (want is None and event and event["realm"] == "fintechbankx" and profile_only(event["rep"])
-                and any(pred(event["rep"]) for pred in ACCEPTED_MUST_SHOW.values())
+        silent = bool(want is None and event and event["realm"] == "fintechbankx" and profile_only(event["rep"]))
+        open_write = silent and bool(OPEN_KEYS & set(event["rep"]))
+        if (silent and not open_write and any(pred(event["rep"]) for pred in ACCEPTED_MUST_SHOW.values())
                 and ACCEPTED_RISK not in c["name"] and c["name"] not in WRITE_BACK):
             out.append(f"event fixture '{c['name']}': shows an e-mail or name change that does not alert without "
                        f"'{ACCEPTED_RISK}' in its name (and is not a WRITE_BACK fixture)")
+        if open_write and OPEN_RISK not in c["name"] and c["name"] not in WRITE_BACK:
+            out.append(f"event fixture '{c['name']}': writes username or emailVerified and does not alert without "
+                       f"'{OPEN_RISK}' in its name (and is not a WRITE_BACK fixture)")
         if "residual risk" in c["name"] and ACCEPTED_RISK not in c["name"]:
             out.append(f"event fixture '{c['name']}': mentions residual risk without '{ACCEPTED_RISK}'")
         if ACCEPTED_RISK in c["name"]:
-            if want is not None or not (event and profile_only(event["rep"])):
+            if not silent or open_write:
                 out.append(f"event fixture '{c['name']}': accepted residual risk covers only a profile-only "
-                           "user update that does not alert")
+                           "user update that does not alert and writes neither username nor emailVerified")
             else:
                 for k, pred in ACCEPTED_MUST_SHOW.items():
                     accepted[k] = accepted[k] or pred(event["rep"])
+        if OPEN_RISK in c["name"]:
+            if not open_write:
+                out.append(f"event fixture '{c['name']}': '{OPEN_RISK}' marks only a profile-only user update that "
+                           "does not alert and writes username or emailVerified")
+            else:
+                for k, pred in OPEN_MUST_SHOW.items():
+                    open_shown[k] = open_shown[k] or pred(event["rep"])
     names = {c["name"] for c in cases}
     out += [f"event fixtures: WRITE_BACK names '{n}', which no case has" for n in WRITE_BACK if n not in names]
     out += [f"event fixtures: no alerting case covers {k}" for k, ok in covered.items() if not ok]
@@ -269,6 +299,7 @@ def event_fixture_problems(path=EVENTS, cases=None):
         if any(v in msg for v in COLLECTOR_CLEAR):
             out.append(f"redaction fixture {case}: collector output still shows a name")
     out += [f"event fixtures: no '{ACCEPTED_RISK}' case shows the accepted {k}" for k, ok in accepted.items() if not ok]
+    out += [f"event fixtures: no '{OPEN_RISK}' case shows the {k}" for k, ok in open_shown.items() if not ok]
     if not allowed_profile:
         out.append("event fixtures: no case shows the allowed full-profile update (username, email, firstName, lastName)")
     if len(collector_messages()) < 2:
@@ -277,16 +308,18 @@ def event_fixture_problems(path=EVENTS, cases=None):
 
 
 def marker_mutant_problems(cases):
-    """Each fixture that carries ACCEPTED_RISK must need it: with the marker dropped
-    from its name (and nothing else changed) event_fixture_problems must fail."""
+    """Each fixture that carries ACCEPTED_RISK or OPEN_RISK must need it: with the
+    marker dropped from its name (and nothing else changed) event_fixture_problems
+    must fail."""
     out = []
-    for i, c in enumerate(cases):
-        if ACCEPTED_RISK not in c["name"]:
-            continue
-        mutated = [dict(x) for x in cases]
-        mutated[i]["name"] = c["name"].replace(f" ({ACCEPTED_RISK})", "").replace(ACCEPTED_RISK, "")
-        if not event_fixture_problems(cases=mutated)[0]:
-            out.append(f"event fixture '{c['name']}': dropping '{ACCEPTED_RISK}' from its name goes unnoticed")
+    for marker in (ACCEPTED_RISK, OPEN_RISK):
+        for i, c in enumerate(cases):
+            if marker not in c["name"]:
+                continue
+            mutated = [dict(x) for x in cases]
+            mutated[i]["name"] = c["name"].replace(f" ({marker})", "").replace(marker, "")
+            if not event_fixture_problems(cases=mutated)[0]:
+                out.append(f"event fixture '{c['name']}': dropping '{marker}' from its name goes unnoticed")
     return out
 
 
@@ -328,7 +361,7 @@ def self_test():
         return 1
     print(f"keycloak-events: self-test OK ({len(files)} CR fixtures; {n_events} admin-event fixtures agree with the "
           f"policy and cover {len(MUST_COVER)} must-alert changes, the allowed profile update and the "
-          f"accepted e-mail and name changes)")
+          f"accepted e-mail and name changes; the open username and emailVerified writes are marked)")
     return 0
 
 

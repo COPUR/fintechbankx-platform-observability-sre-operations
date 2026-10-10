@@ -91,7 +91,9 @@ groups:
       # writes back unchanged on an identity link, because Keycloak 26 nulls
       # e-mail and names on an attributes-only PUT. E-mail and name changes are
       # residual risk accepted for now by the project owner (decision card,
-      # 2026-10-10; runbook); credential resets, disable, delete, logout,
+      # 2026-10-10; runbook); username, emailVerified and attribute writes are
+      # just as silent but NOT accepted (open with the 2026-10-08 decision
+      # card; runbook); credential resets, disable, delete, logout,
       # required actions, role or group changes and anything outside /customers
       # still alert. Disable and credentials have their own branches above and
       # are excluded here, so one event raises one alert.

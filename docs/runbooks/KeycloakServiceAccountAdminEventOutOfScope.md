@@ -34,13 +34,14 @@ The policy is mirrored in `scripts/validate/keycloak_events_check.py` (`classify
 fixture in `scripts/validate/testdata/keycloak-admin-events.yaml` against it, and `loki_rules_test.py` runs the
 LogQL on the same fixtures.
 
-### Residual risk: e-mail and name changes (accepted for now by the project owner, decision card, 2026-10-10)
+### Residual risk: profile changes that do not alert (only e-mail and name changes accepted for now, decision card, 2026-10-10)
 
-An `UPDATE USER` through `svc-cus-profile-kyc` that changes `email`, `firstName`, `lastName`, `username` or
-`emailVerified` does **not** alert. The event shows the values written, not the values before (and the collector
-masks names and e-mail to `{name}` and `{email}`), so the rule cannot tell "written back unchanged" from
-"changed". A compromised `svc-cus-profile-kyc` credential could therefore redirect a customer's e-mail (and with
-it e-mail-based recovery) without this alert.
+An `UPDATE USER` through `svc-cus-profile-kyc` whose representation holds only the profile, and so changes
+`email`, `firstName`, `lastName`, `username`, `emailVerified` or `attributes`, does **not** alert. The event shows
+the values written, not the values before (and the collector masks names and e-mail to `{name}` and `{email}`), so
+the rule cannot tell "written back unchanged" from "changed", nor one profile key from another: the customer
+adapter writes them all in the same profile PUT on every identity link. A compromised `svc-cus-profile-kyc`
+credential could therefore redirect a customer's e-mail (and with it e-mail-based recovery) without this alert.
 
 **Decision.** On 2026-10-10 the project owner answered the Platform decision card "Decide how to handle the
 customer service's power to change customer e-mails in Keycloak" with **Accept for now** (the other options were
@@ -48,27 +49,35 @@ an identity-owned link service and no self-service reset). The CRC thread record
 entry on that answer. This is the project owner's acceptance for now, not a
 security-team sign-off.
 
-**Scope, exactly.** Accepted for now: the customer service credential (`svc-cus-profile-kyc`) can change a
-customer's e-mail, and the name fields its `linkCustomer` PUT carries, without an alert (`username` and
-`emailVerified` travel in the same profile PUT and the rule treats them the same way). **Not** accepted, and still
-alerting: credential resets (`reset-password`, `credentials` in a representation or path), disable, delete,
-logout, required actions (`execute-actions-email`, `requiredActions`), role or group changes, and anything
-outside the `/customers` members (`change=operation`, `disable`, `credentials`, `representation` above).
-`scripts/validate/keycloak_events_check.py --self-test` fails if any change outside this scope stops alerting,
-and it holds the fixture names to the decision: every fixture of a profile-only user update by the fintechbankx
-realm that does not alert and carries `email`, `firstName` or `lastName` must carry
-`accepted residual risk, owner decision card 2026-10-10` word for word in its name, except the two write-back
-fixtures named in the script (`WRITE_BACK`: the body the profile-only customer adapter sends, before and after
-the collector); a marked fixture must still fail the check with the marker dropped; and the marked fixtures
-together must show an e-mail change and a name change.
+**Scope, exactly.** Accepted for now, and only this: the customer service credential (`svc-cus-profile-kyc`) can
+change a customer's e-mail, and the name fields (`firstName`, `lastName`) its `linkCustomer` PUT carries, without
+an alert. **Silent but not accepted** (open with the 2026-10-08 decision card below): a `username` change, an
+`emailVerified` write (`true` or `false`) and attribute writes. They travel in the same profile PUT, so the rule
+cannot tell them from the accepted changes, but the owner's answer covers e-mail and names only. In particular an
+e-mail change that also sets `emailVerified` to `true` skips the realm's e-mail verification (`verifyEmail`), and
+a password-reset e-mail then goes to the new address (Diagnose, step 5). **Not** accepted, and still alerting:
+credential resets (`reset-password`, `credentials` in a representation or path), disable, delete, logout, required
+actions (`execute-actions-email`, `requiredActions`), role or group changes, and anything outside the
+`/customers` members (`change=operation`, `disable`, `credentials`, `representation` above).
+`scripts/validate/keycloak_events_check.py --self-test` fails if any of these still-alerting changes stops
+alerting, and it holds the fixture names to the decision: every fixture of a profile-only user update by the
+fintechbankx realm that does not alert must carry, word for word in its name,
+`not accepted, open with decision card 2026-10-08` when it writes `username` or `emailVerified`, and otherwise
+`accepted residual risk, owner decision card 2026-10-10` when it carries `email`, `firstName` or `lastName` (the
+accepted marker on a fixture that writes `username` or `emailVerified` fails), except the two write-back fixtures
+named in the script (`WRITE_BACK`: the body the profile-only customer adapter sends, before and after the
+collector); a marked fixture must still fail the check with its marker dropped; and the marked fixtures together
+must show an e-mail change, a name change, a `username` write and an e-mail change marked verified. Attribute
+writes carry no marker: the sanctioned identity link itself writes `attributes`.
 
 Routing is unchanged: platform receivers (security stand-in) with the customer squad copied. A separate decision
 card (2026-10-08, "Keycloak permission"), which asks for a human sign-off on the remaining `manage-members`
-residual risk, **stays open**; this acceptance does not settle it. Neither compensating control exists yet; the
-identity follow-ups that would remove or reduce the risk are recorded in the identity repository
-(`docs/identity/REALM_AS_CODE.md`, "Residual risk"): an identity-owned identity-link service that only sets
-`customer_id`, so the customer service no longer needs `manage-members`; or a second factor on credential reset
-for customer users.
+residual risk, **stays open**; this acceptance does not settle it, and the silent `username`, `emailVerified` and
+attribute writes above stay open with it. Neither compensating control exists yet; the identity follow-ups that
+would remove or reduce the risk are recorded in the identity repository (`docs/identity/REALM_AS_CODE.md`,
+"Residual risk" and "Not covered by the owner decision (open)"): an identity-owned identity-link service that only
+sets `customer_id`, so the customer service no longer needs `manage-members`; or a second factor on credential
+reset for customer users.
 
 ### `change=representation` is a ticket until the profile-only customer adapter ships
 
@@ -116,6 +125,13 @@ Treat as a possible compromise of the `svc-cus-profile-kyc` client credential un
    (stored because `adminEventsEnabled` and `adminEventsDetailsEnabled` are on), filtered by time and operation.
 4. The customer-profile-kyc service: did a release add a call to the Keycloak admin API? Its access logs for the
    time window.
+5. Silent e-mail change marked verified (this alert does not fire on it; check it whenever the alert fires or the
+   `svc-cus-profile-kyc` credential is suspect): the query of step 1 with `|= "emailVerified"` added lists the
+   profile updates by the actor. One whose representation carries `email` together with `emailVerified` `true`
+   skips the realm's e-mail verification, and a password-reset e-mail then goes to that address. Every identity
+   link of a verified customer looks the same and the collector masks the address to `{email}`, so compare the
+   e-mail in the admin console (step 3) with the user's earlier admin events and the customer's record in
+   customer-profile-kyc; a different address is a possible account takeover: handle it like `credentials`.
 
 ## Mitigate
 
