@@ -22,7 +22,7 @@ test (loki_rules_test.py) then proves the LogQL agrees with the same fixtures.
 Policy for an admin event by a fintechbankx-realm actor (only svc-cus-profile-kyc
 holds admin permissions, FGAP v2 manage-members on /customers):
   - anything but UPDATE on resource USER at path users/<id>   -> change=operation
-    (DELETE, ACTION reset-password / execute-actions-email, credentials paths,
+    (DELETE, ACTION reset-password / execute-actions-email / logout, credentials paths,
     group membership, role mappings, federated identities, groups, clients, realm)
   - UPDATE USER whose representation sets "enabled": false     -> change=disable
   - UPDATE USER whose representation carries credentials       -> change=credentials
@@ -30,9 +30,11 @@ holds admin permissions, FGAP v2 manage-members on /customers):
     (username, email, firstName, lastName, emailVerified, attributes), or a value
     the rule cannot read as such                               -> change=representation
   - UPDATE USER with a profile-only representation, or none    -> no alert
-E-mail, name and username changes through svc-cus-profile-kyc are proposed
-residual risk (not in force until signed), proposed for the customer squad to own
-(docs/runbooks/KeycloakServiceAccountAdminEventOutOfScope.md).
+E-mail and name changes through svc-cus-profile-kyc (the profile fields its
+linkCustomer PUT carries) are residual risk accepted for now by the project owner
+(decision card, 2026-10-10; docs/runbooks/KeycloakServiceAccountAdminEventOutOfScope.md).
+The fixtures that show them carry ACCEPTED_RISK word for word in their names.
+Everything else above still alerts.
 
 The three options are pinned in this repository as a contract,
 scripts/validate/contracts/identity-keycloak-event-logging.yaml (a Keycloak CR
@@ -99,12 +101,24 @@ FIELD = re.compile(r'(\w+)="((?:[^"\\]|\\.)*)"')
 PLAIN = re.compile(r'[^"\\]*')
 ATTR_VALUE = re.compile(r'(?:[^{}"\\]|\{[a-z_]+\})*')
 
+# Owner decision (decision card, 2026-10-10, option "Accept for now"): an e-mail
+# change, and a change of the name fields the linkCustomer PUT carries, through
+# svc-cus-profile-kyc does not alert. Fixtures that show such a change carry this
+# marker word for word in their names; a fixture name that mentions residual
+# risk without it (for example the old "proposed residual risk") fails.
+ACCEPTED_RISK = "accepted residual risk, owner decision card 2026-10-10"
+ACCEPTED_MUST_SHOW = {
+    "e-mail change": lambda rep: "email" in rep,
+    "name change": lambda rep: bool({"firstName", "lastName"} & set(rep)),
+}
+
 # Changes that must alert; each needs at least one alerting fixture.
 MUST_COVER = {
     "enabled=false": lambda e: (e["rep"] or {}).get("enabled") is False,
     "credentials in the representation": lambda e: "credentials" in (e["rep"] or {}),
     "reset-password path": lambda e: e["path"].endswith("/reset-password"),
     "execute-actions-email path": lambda e: e["path"].endswith("/execute-actions-email"),
+    "logout path": lambda e: e["path"].endswith("/logout"),
     "credentials path": lambda e: "/credentials" in e["path"],
     "requiredActions": lambda e: "requiredActions" in (e["rep"] or {}),
     "federated identities": lambda e: "federatedIdentities" in (e["rep"] or {}) or "/federated-identity" in e["path"],
@@ -195,6 +209,7 @@ def event_fixture_problems(path=EVENTS):
     out = []
     covered = {k: False for k in MUST_COVER}
     allowed_profile = False
+    accepted = {k: False for k in ACCEPTED_MUST_SHOW}
     for c in cases:
         event = parse_event(c["logger"], c["message"])
         want = None if c["expect"] == "none" else (c["expect"]["change"], c["expect"]["operation"], c["expect"]["resource"])
@@ -206,6 +221,15 @@ def event_fixture_problems(path=EVENTS):
                 covered[k] = covered[k] or pred(event)
         if event and got is None and isinstance(event["rep"], dict) and PROFILE_STRINGS <= set(event["rep"]):
             allowed_profile = True
+        if "residual risk" in c["name"] and ACCEPTED_RISK not in c["name"]:
+            out.append(f"event fixture '{c['name']}': mentions residual risk without '{ACCEPTED_RISK}'")
+        if ACCEPTED_RISK in c["name"]:
+            if want is not None or not (event and profile_only(event["rep"])):
+                out.append(f"event fixture '{c['name']}': accepted residual risk covers only a profile-only "
+                           "user update that does not alert")
+            else:
+                for k, pred in ACCEPTED_MUST_SHOW.items():
+                    accepted[k] = accepted[k] or pred(event["rep"])
     out += [f"event fixtures: no alerting case covers {k}" for k, ok in covered.items() if not ok]
     # The collector masks names and e-mail in representations; the rule must see
     # the masked lines exactly as the redaction test says the collector writes them.
@@ -215,6 +239,7 @@ def event_fixture_problems(path=EVENTS):
             out.append(f"event fixtures: no case carries the collector output of redaction fixture {case} verbatim")
         if any(v in msg for v in COLLECTOR_CLEAR):
             out.append(f"redaction fixture {case}: collector output still shows a name")
+    out += [f"event fixtures: no '{ACCEPTED_RISK}' case shows the accepted {k}" for k, ok in accepted.items() if not ok]
     if not allowed_profile:
         out.append("event fixtures: no case shows the allowed full-profile update (username, email, firstName, lastName)")
     if len(collector_messages()) < 2:
@@ -257,7 +282,8 @@ def self_test():
         print("keycloak-events: self-test FAILED\n  " + "\n  ".join(fails))
         return 1
     print(f"keycloak-events: self-test OK ({len(files)} CR fixtures; {n_events} admin-event fixtures agree with the "
-          f"policy and cover {len(MUST_COVER)} must-alert changes and the allowed profile update)")
+          f"policy and cover {len(MUST_COVER)} must-alert changes, the allowed profile update and the "
+          f"accepted e-mail and name changes)")
     return 0
 
 

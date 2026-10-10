@@ -34,19 +34,34 @@ The policy is mirrored in `scripts/validate/keycloak_events_check.py` (`classify
 fixture in `scripts/validate/testdata/keycloak-admin-events.yaml` against it, and `loki_rules_test.py` runs the
 LogQL on the same fixtures.
 
-### Residual risk: e-mail and name changes (Proposed acceptance, customer squad)
+### Residual risk: e-mail and name changes (accepted for now by the project owner, decision card, 2026-10-10)
 
 An `UPDATE USER` through `svc-cus-profile-kyc` that changes `email`, `firstName`, `lastName`, `username` or
 `emailVerified` does **not** alert. The event shows the values written, not the values before (and the collector
 masks names and e-mail to `{name}` and `{email}`), so the rule cannot tell "written back unchanged" from
-"changed". The customer service is the system of record for customer contact data, so the proposal is that the
-customer squad owns this risk: a compromised `svc-cus-profile-kyc` credential could redirect a customer's e-mail
-(and with it e-mail-based recovery) without this alert. Routing is unchanged: platform receivers (security
-stand-in) with the customer squad copied.
+"changed". A compromised `svc-cus-profile-kyc` credential could therefore redirect a customer's e-mail (and with
+it e-mail-based recovery) without this alert.
 
-**This acceptance is Proposed, not in force,** until the customer squad and security sign it, as an ADR or a risk
-entry in fintechbankx-governance-architecture-enablement-adr-runbooks. Neither compensating control exists yet;
-the identity follow-ups that would remove or reduce the risk are recorded in the identity repository
+**Decision.** On 2026-10-10 the project owner answered the Platform decision card "Decide how to handle the
+customer service's power to change customer e-mails in Keycloak" with **Accept for now** (the other options were
+an identity-owned link service and no self-service reset). The CRC thread records the e-mail and name residual-risk
+entry on that answer. This is the project owner's acceptance for now, not a
+security-team sign-off.
+
+**Scope, exactly.** Accepted for now: the customer service credential (`svc-cus-profile-kyc`) can change a
+customer's e-mail, and the name fields its `linkCustomer` PUT carries, without an alert (`username` and
+`emailVerified` travel in the same profile PUT and the rule treats them the same way). **Not** accepted, and still
+alerting: credential resets (`reset-password`, `credentials` in a representation or path), disable, delete,
+logout, required actions (`execute-actions-email`, `requiredActions`), role or group changes, and anything
+outside the `/customers` members (`change=operation`, `disable`, `credentials`, `representation` above).
+`scripts/validate/keycloak_events_check.py --self-test` fails if a fixture that shows the accepted changes does
+not carry `accepted residual risk, owner decision card 2026-10-10` in its name, or if any change outside this
+scope stops alerting.
+
+Routing is unchanged: platform receivers (security stand-in) with the customer squad copied. A separate decision
+card (2026-10-08, "Keycloak permission"), which asks for a human sign-off on the remaining `manage-members`
+residual risk, **stays open**; this acceptance does not settle it. Neither compensating control exists yet; the
+identity follow-ups that would remove or reduce the risk are recorded in the identity repository
 (`docs/identity/REALM_AS_CODE.md`, "Residual risk"): an identity-owned identity-link service that only sets
 `customer_id`, so the customer service no longer needs `manage-members`; or a second factor on credential reset
 for customer users.

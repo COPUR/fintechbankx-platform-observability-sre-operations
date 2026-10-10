@@ -117,7 +117,9 @@ Services may also ship their own PodMonitor/PrometheusRule; Prometheus selects t
   Keycloak admin event other than an `UPDATE` on a `USER` at `users/<id>`, a user update that disables the user or
   sets credentials, or a user update whose representation writes anything besides the profile (`username`, `email`,
   `firstName`, `lastName`, `emailVerified`, `attributes`). E-mail and name changes through `svc-cus-profile-kyc`
-  are residual risk proposed for the customer squad to own (runbook; not in force until signed). Source: the jboss-logging admin-event lines of Keycloak (Keycloak event metrics cover user events
+  are residual risk accepted for now by the project owner (decision card, 2026-10-10; runbook); credential
+  resets, disable, delete, logout, required actions, role or group changes and anything outside `/customers`
+  still alert. Source: the jboss-logging admin-event lines of Keycloak (Keycloak event metrics cover user events
   only, so Prometheus cannot see admin events). `scripts/validate/loki_rules_test.py` runs the rules in a local
   Loki on captured event lines.
 
