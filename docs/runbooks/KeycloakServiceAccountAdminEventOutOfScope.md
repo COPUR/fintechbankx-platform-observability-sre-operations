@@ -7,25 +7,48 @@ security on-call receiver is named) and label `squad=customer` pages the custome
 
 ## Meaning
 
-A service account of realm `fintechbankx` performed a Keycloak admin-API change other than a plain user update.
-In that realm only `svc-cus-profile-kyc` holds admin permissions (FGAP v2 `view-members` and `manage-members` on
-group `/customers`), and its one sanctioned change is `UPDATE` on a `USER` (the identity link sets
-`customer_id`). Label `change`:
+A service account of realm `fintechbankx` performed a Keycloak admin-API change other than the identity link's
+profile update. In that realm only `svc-cus-profile-kyc` holds admin permissions (FGAP v2 `view-members` and
+`manage-members` on group `/customers`), and its one sanctioned change is `UPDATE` on a `USER` at `users/<id>`
+whose representation holds only the profile: `username`, `email`, `firstName`, `lastName`, `emailVerified` and
+`attributes` (the identity link sets `customer_id`). Keycloak 26 nulls e-mail and names on an attributes-only
+`PUT`, so the customer service writes the profile back unchanged with the new attribute. Label `change`:
 
-- `operation`: any other operation or resource, for example `ACTION USER` (password reset, execute-actions
-  email, logout), `DELETE USER`, `CREATE GROUP_MEMBERSHIP`, role mappings.
+- `operation`: any other operation, resource or path, for example `ACTION USER` (reset-password,
+  execute-actions-email, logout), `DELETE USER` (also `users/<id>/credentials/<id>`), `UPDATE USER` on a path below
+  the user (`users/<id>/credentials/...`), `CREATE USER` on `users/<id>/federated-identity/...`,
+  `CREATE GROUP_MEMBERSHIP`, role mappings (`*_ROLE_MAPPING`), and anything outside the `/customers` members:
+  groups (including `/customers` itself), clients, the realm. Keycloak logs admin events only for operations it
+  allowed, so a user outside `/customers` cannot appear as an allowed `USER` update; FGAP is the control there.
 - `disable`: a user update whose representation sets `"enabled": false`.
-- `credentials`: a user update whose representation carries `credentials`.
-- `representation`: any other user update whose representation has a top-level key besides `attributes`: an
-  e-mail or username change, `"enabled": true` (re-enabling a locked user), `requiredActions`, `totp`, or the
-  whole user written back. The allowed identity link sends `{"attributes": {...}}` only.
+- `credentials`: a user update whose representation carries `credentials` (and does not disable).
+- `representation`: any other user update whose representation has a top-level key outside the profile:
+  `"enabled": true` (re-enabling a locked user), `requiredActions` (even empty), `federatedIdentities`,
+  `realmRoles`, `groups`, `totp`, `id`, or the whole GET representation written back; also a profile value the rule
+  cannot read (a string with a quote or backslash, an attribute value with braces other than a masked token), so an
+  unusual value fails closed.
 
-**The customer service must send a minimal representation.** The identity link in fintechbankx-customer-profile-kyc
-(`KeycloakIdentityDirectoryAdapter.linkCustomer`) currently GETs the user and PUTs the whole representation back.
-Until it sends only `{"attributes": {...existing attributes plus customer_id}}` (relayed to the customer squad;
-Keycloak's user update leaves absent top-level fields unchanged), the `representation` branch fires on **every**
-identity link. Silence it for the customer service's release window only with that change's ticket, never
-permanently.
+The policy is mirrored in `scripts/validate/keycloak_events_check.py` (`classify`); its self-test checks every
+fixture in `scripts/validate/testdata/keycloak-admin-events.yaml` against it, and `loki_rules_test.py` runs the
+LogQL on the same fixtures.
+
+### Accepted residual risk: e-mail and name changes (customer squad)
+
+An `UPDATE USER` through `svc-cus-profile-kyc` that changes `email`, `firstName`, `lastName`, `username` or
+`emailVerified` does **not** alert. The event shows the values written, not the values before, so the rule cannot
+tell "written back unchanged" from "changed". The customer service is the system of record for customer contact
+data, so this risk is accepted and owned by the customer squad: a compromised `svc-cus-profile-kyc` credential
+could redirect a customer's e-mail (and with it e-mail-based recovery) without this alert. Compensating controls
+belong to the customer squad (its own audit of contact-data changes, notification of the old address) and to the
+identity squad (no e-mail-based credential reset without a second factor); neither is verified here. Routing is
+unchanged: platform receivers (security stand-in) with the customer squad copied.
+
+**The customer service must send the profile only.** `KeycloakIdentityDirectoryAdapter.linkCustomer` in
+fintechbankx-customer-profile-kyc GETs the user and, at the time of writing, PUTs the whole representation back
+(`id`, `enabled`, `requiredActions`, `access`, ... besides the profile), which raises `representation` on **every**
+identity link. It has to PUT only `username`, `email`, `firstName`, `lastName`, `emailVerified` and `attributes`
+(copied from the GET, plus `customer_id`). Silence the alert for that release window only with the change's ticket,
+never permanently.
 
 **`disable`, `credentials` and `representation` are inactive until the identity Keycloak logs representations.**
 They need, in the identity repository's Keycloak CR (`deploy/kustomize/base/keycloak.yaml`), the options

@@ -13,15 +13,38 @@ the Keycloak CR in fintechbankx-platform-identity-iam-keycloak-ldap
 
 Fails when the CR lacks any of them.
 
+It also holds the alert's policy in Python (classify) and checks the Loki
+fixtures against it: every case of scripts/validate/testdata/keycloak-admin-events.yaml
+must expect what the policy says, and the fixtures must cover every change
+that must alert (MUST_COVER) and the allowed profile update. The Loki ruler
+test (loki_rules_test.py) then proves the LogQL agrees with the same fixtures.
+
+Policy for an admin event by a fintechbankx-realm actor (only svc-cus-profile-kyc
+holds admin permissions, FGAP v2 manage-members on /customers):
+  - anything but UPDATE on resource USER at path users/<id>   -> change=operation
+    (DELETE, ACTION reset-password / execute-actions-email, credentials paths,
+    group membership, role mappings, federated identities, groups, clients, realm)
+  - UPDATE USER whose representation sets "enabled": false     -> change=disable
+  - UPDATE USER whose representation carries credentials       -> change=credentials
+  - UPDATE USER whose representation has any top-level key outside the profile
+    (username, email, firstName, lastName, emailVerified, attributes), or a value
+    the rule cannot read as such                               -> change=representation
+  - UPDATE USER with a profile-only representation, or none    -> no alert
+E-mail, name and username changes through svc-cus-profile-kyc are accepted
+residual risk owned by the customer squad (docs/runbooks/KeycloakServiceAccountAdminEventOutOfScope.md).
+
   keycloak_events_check.py --keycloak-cr <identity repo>/deploy/kustomize/base/keycloak.yaml
-  keycloak_events_check.py --self-test     (fixtures in scripts/validate/testdata/keycloak-cr/)
+  keycloak_events_check.py --self-test     (CR fixtures in scripts/validate/testdata/keycloak-cr/,
+                                            event fixtures in scripts/validate/testdata/keycloak-admin-events.yaml)
 
 validate-all.sh runs --self-test always and the real check when
 FBX_IDENTITY_KEYCLOAK_CR points at the identity repo's keycloak.yaml.
 """
 import argparse
 import glob
+import json
 import os
+import re
 import sys
 
 import yaml
@@ -32,6 +55,110 @@ REQUIRED = {
     "spi-events-listener--jboss-logging--success-level": "info",
     "spi-events-listener--jboss-logging--include-representation": "true",
 }
+
+
+EVENTS = os.path.join(ROOT, "scripts", "validate", "testdata", "keycloak-admin-events.yaml")
+PROFILE_STRINGS = {"username", "email", "firstName", "lastName"}
+PROFILE_KEYS = PROFILE_STRINGS | {"emailVerified", "attributes"}
+USER_PATH = re.compile(r"users/[^/]+")
+FIELD = re.compile(r'(\w+)="((?:[^"\\]|\\.)*)"')
+# Values the LogQL allow-list reads: strings without quotes or backslashes,
+# attribute values with no braces except masked tokens such as {customer_id}.
+PLAIN = re.compile(r'[^"\\]*')
+ATTR_VALUE = re.compile(r'(?:[^{}"\\]|\{[a-z_]+\})*')
+
+# Changes that must alert; each needs at least one alerting fixture.
+MUST_COVER = {
+    "enabled=false": lambda e: (e["rep"] or {}).get("enabled") is False,
+    "credentials in the representation": lambda e: "credentials" in (e["rep"] or {}),
+    "reset-password path": lambda e: e["path"].endswith("/reset-password"),
+    "execute-actions-email path": lambda e: e["path"].endswith("/execute-actions-email"),
+    "credentials path": lambda e: "/credentials" in e["path"],
+    "requiredActions": lambda e: "requiredActions" in (e["rep"] or {}),
+    "federated identities": lambda e: "federatedIdentities" in (e["rep"] or {}) or "/federated-identity" in e["path"],
+    "group mapping": lambda e: e["resource"] == "GROUP_MEMBERSHIP",
+    "role mapping": lambda e: e["resource"].endswith("ROLE_MAPPING"),
+    "DELETE": lambda e: e["operation"] == "DELETE",
+    "outside /customers users": lambda e: not e["path"].startswith("users/"),
+}
+
+
+def parse_event(logger, message):
+    """Fields of a jboss-logging admin event, or None for any other line."""
+    if logger != "org.keycloak.events":
+        return None
+    f = {k: re.sub(r"\\(.)", r"\1", v) for k, v in FIELD.findall(message)}
+    if "operationType" not in f:
+        return None
+    rep = None
+    if "representation" in f:
+        try:
+            rep = json.loads(f["representation"])
+        except ValueError:
+            rep = {"<unreadable>": f["representation"]}
+    return {"realm": f.get("realmName", ""), "operation": f["operationType"], "resource": f.get("resourceType", ""),
+            "path": f.get("resourcePath", ""), "rep": rep}
+
+
+def profile_only(rep):
+    if not isinstance(rep, dict) or not rep or set(rep) - PROFILE_KEYS:
+        return False
+    for k in PROFILE_STRINGS & set(rep):
+        if not (rep[k] is None or (isinstance(rep[k], str) and PLAIN.fullmatch(rep[k]))):
+            return False
+    if "emailVerified" in rep and not isinstance(rep["emailVerified"], bool):
+        return False
+    attrs = rep.get("attributes", {})
+    if not isinstance(attrs, dict):
+        return False
+    for name, values in attrs.items():
+        if not PLAIN.fullmatch(name) or not isinstance(values, list):
+            return False
+        if not all(isinstance(v, str) and ATTR_VALUE.fullmatch(v) for v in values):
+            return False
+    return True
+
+
+def classify(event):
+    """(change, operation, resource) the alert raises for a parsed event, or None."""
+    if event is None or event["realm"] != "fintechbankx":
+        return None
+    key = (event["operation"], event["resource"])
+    if key != ("UPDATE", "USER") or not USER_PATH.fullmatch(event["path"]):
+        return ("operation",) + key
+    rep = event["rep"]
+    if rep is None:
+        return None  # include-representation off: indistinguishable from the allowed update
+    if rep.get("enabled") is False:
+        return ("disable",) + key
+    if "credentials" in rep:
+        return ("credentials",) + key
+    if not profile_only(rep):
+        return ("representation",) + key
+    return None
+
+
+def event_fixture_problems(path=EVENTS):
+    with open(path) as fh:
+        cases = yaml.safe_load(fh)["cases"]
+    out = []
+    covered = {k: False for k in MUST_COVER}
+    allowed_profile = False
+    for c in cases:
+        event = parse_event(c["logger"], c["message"])
+        want = None if c["expect"] == "none" else (c["expect"]["change"], c["expect"]["operation"], c["expect"]["resource"])
+        got = classify(event)
+        if got != want:
+            out.append(f"event fixture '{c['name']}': expects {want}, the policy says {got}")
+        if event and event["realm"] == "fintechbankx" and got:
+            for k, pred in MUST_COVER.items():
+                covered[k] = covered[k] or pred(event)
+        if event and got is None and isinstance(event["rep"], dict) and PROFILE_STRINGS <= set(event["rep"]):
+            allowed_profile = True
+    out += [f"event fixtures: no alerting case covers {k}" for k, ok in covered.items() if not ok]
+    if not allowed_profile:
+        out.append("event fixtures: no case shows the allowed full-profile update (username, email, firstName, lastName)")
+    return out, len(cases)
 
 
 def problems(path):
@@ -61,10 +188,15 @@ def self_test():
             fails.append(f"self-test {os.path.basename(f)}: should pass, got {got}")
         if not want_ok and not got:
             fails.append(f"self-test {os.path.basename(f)}: should fail, passed")
-    if fails or len(files) < 2:
-        print("keycloak-events: self-test FAILED\n  " + "\n  ".join(fails or ["fewer than two fixtures"]))
+    if len(files) < 2:
+        fails.append("fewer than two CR fixtures")
+    event_fails, n_events = event_fixture_problems()
+    fails += event_fails
+    if fails:
+        print("keycloak-events: self-test FAILED\n  " + "\n  ".join(fails))
         return 1
-    print(f"keycloak-events: self-test OK ({len(files)} fixtures)")
+    print(f"keycloak-events: self-test OK ({len(files)} CR fixtures; {n_events} admin-event fixtures agree with the "
+          f"policy and cover {len(MUST_COVER)} must-alert changes and the allowed profile update)")
     return 0
 
 

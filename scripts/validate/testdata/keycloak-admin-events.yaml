@@ -11,15 +11,19 @@
 # clientId is the client's internal id, userId the service-account user id.
 #
 # expect: the alert labels (change, operation, resource) the case must raise,
-# or none. Cases that must not alert use operation/resource pairs no alerting
-# case uses, so a filter that is lost shows up as an unexpected alert. scripts/validate/loki_rules_test.py pushes every line over OTLP into a
-# local Loki with the rules of deploy/kustomize/base/loki-rules/ and compares the firing alerts.
+# or none. scripts/validate/loki_rules_test.py pushes every line over OTLP into a
+# local Loki with the rules of deploy/kustomize/base/loki-rules/ and compares the
+# firing alerts and, per (change, operation, resource), the number of events
+# counted, so an allowed UPDATE USER that slips through shows up as a wrong
+# count. scripts/validate/keycloak_events_check.py --self-test checks every
+# expect against the alert policy (classify) and that the cases cover every
+# change that must alert and the allowed full-profile update.
 stream:
   k8s.namespace.name: identity
   fintechbankx.service_id: svc-idn-keycloak-ldap
   k8s.cluster.name: rules-test
 cases:
-  - name: identity link sets customer_id (the one allowed change)
+  - name: identity link sets customer_id (attributes only)
     logger: org.keycloak.events
     message: 'operationType="UPDATE", realmId="00000000-0000-4000-8000-000000000001", realmName="fintechbankx", clientId="00000000-0000-4000-8000-0000000000c1", userId="00000000-0000-4000-8000-0000000000a1", ipAddress="127.0.0.6", resourceType="USER", resourcePath="users/{uuid}", representation="{\"attributes\":{\"customer_id\":[\"{customer_id}\"]}}"'
     expect: none
@@ -47,11 +51,39 @@ cases:
     logger: org.keycloak.events
     message: 'operationType="UPDATE", realmId="00000000-0000-4000-8000-000000000001", realmName="fintechbankx", clientId="00000000-0000-4000-8000-0000000000c1", userId="00000000-0000-4000-8000-0000000000a1", ipAddress="127.0.0.6", resourceType="USER", resourcePath="users/{uuid}", representation="{\"credentials\":[{\"type\":\"password\",\"temporary\":false}]}"'
     expect: {change: credentials, operation: UPDATE, resource: USER}
-  # Any UPDATE USER whose representation has a top-level key other than
-  # attributes (the customer service must send {"attributes":{...}} only).
-  - name: e-mail changed through a user update
+  # UPDATE USER at users/<id> is allowed when the representation holds only the
+  # profile: username, email, firstName, lastName, emailVerified, attributes.
+  # Keycloak 26 nulls e-mail and names on an attributes-only PUT, so the
+  # customer service PUTs the profile back unchanged; e-mail and name changes
+  # through this client are accepted residual risk (runbook).
+  - name: e-mail changed through a user update (accepted residual risk, customer squad)
     logger: org.keycloak.events
     message: 'operationType="UPDATE", realmId="00000000-0000-4000-8000-000000000001", realmName="fintechbankx", clientId="00000000-0000-4000-8000-0000000000c1", userId="00000000-0000-4000-8000-0000000000a1", ipAddress="127.0.0.6", resourceType="USER", resourcePath="users/{uuid}", representation="{\"email\":\"{email}\"}"'
+    expect: none
+  - name: identity link with the full profile written back unchanged (svc-cus-profile-kyc linkCustomer)
+    logger: org.keycloak.events
+    message: 'operationType="UPDATE", realmId="00000000-0000-4000-8000-000000000001", realmName="fintechbankx", clientId="00000000-0000-4000-8000-0000000000c1", userId="00000000-0000-4000-8000-0000000000a1", ipAddress="127.0.0.6", resourceType="USER", resourcePath="users/{uuid}", representation="{\"username\":\"parity-customer\",\"firstName\":\"Parity\",\"lastName\":\"Customer\",\"email\":\"{email}\",\"emailVerified\":true,\"attributes\":{\"customer_id\":[\"{customer_id}\"],\"locale\":[\"en\"]}}"'
+    expect: none
+  - name: profile update with names changed and e-mail not verified (accepted residual risk)
+    logger: org.keycloak.events
+    message: 'operationType="UPDATE", realmId="00000000-0000-4000-8000-000000000001", realmName="fintechbankx", clientId="00000000-0000-4000-8000-0000000000c1", userId="00000000-0000-4000-8000-0000000000a1", ipAddress="127.0.0.6", resourceType="USER", resourcePath="users/{uuid}", representation="{\"username\":\"parity-customer\",\"firstName\":\"Renamed\",\"lastName\":\"Customer\",\"email\":\"{email}\",\"emailVerified\":false,\"attributes\":{}}"'
+    expect: none
+  # Anything beyond the profile still alerts, one alert per event.
+  - name: profile written back with enabled false raises disable only
+    logger: org.keycloak.events
+    message: 'operationType="UPDATE", realmId="00000000-0000-4000-8000-000000000001", realmName="fintechbankx", clientId="00000000-0000-4000-8000-0000000000c1", userId="00000000-0000-4000-8000-0000000000a1", ipAddress="127.0.0.6", resourceType="USER", resourcePath="users/{uuid}", representation="{\"username\":\"parity-customer\",\"email\":\"{email}\",\"firstName\":\"Parity\",\"lastName\":\"Customer\",\"enabled\":false,\"attributes\":{\"customer_id\":[\"{customer_id}\"]}}"'
+    expect: {change: disable, operation: UPDATE, resource: USER}
+  - name: profile written back with credentials raises credentials only
+    logger: org.keycloak.events
+    message: 'operationType="UPDATE", realmId="00000000-0000-4000-8000-000000000001", realmName="fintechbankx", clientId="00000000-0000-4000-8000-0000000000c1", userId="00000000-0000-4000-8000-0000000000a1", ipAddress="127.0.0.6", resourceType="USER", resourcePath="users/{uuid}", representation="{\"username\":\"parity-customer\",\"email\":\"{email}\",\"firstName\":\"Parity\",\"lastName\":\"Customer\",\"credentials\":[{\"type\":\"password\",\"temporary\":true}]}"'
+    expect: {change: credentials, operation: UPDATE, resource: USER}
+  - name: profile written back with federated identities
+    logger: org.keycloak.events
+    message: 'operationType="UPDATE", realmId="00000000-0000-4000-8000-000000000001", realmName="fintechbankx", clientId="00000000-0000-4000-8000-0000000000c1", userId="00000000-0000-4000-8000-0000000000a1", ipAddress="127.0.0.6", resourceType="USER", resourcePath="users/{uuid}", representation="{\"username\":\"parity-customer\",\"email\":\"{email}\",\"firstName\":\"Parity\",\"lastName\":\"Customer\",\"federatedIdentities\":[{\"identityProvider\":\"external-idp\",\"userId\":\"{uuid}\",\"userName\":\"parity-customer\"}]}"'
+    expect: {change: representation, operation: UPDATE, resource: USER}
+  - name: profile written back with realm roles
+    logger: org.keycloak.events
+    message: 'operationType="UPDATE", realmId="00000000-0000-4000-8000-000000000001", realmName="fintechbankx", clientId="00000000-0000-4000-8000-0000000000c1", userId="00000000-0000-4000-8000-0000000000a1", ipAddress="127.0.0.6", resourceType="USER", resourcePath="users/{uuid}", representation="{\"username\":\"parity-customer\",\"email\":\"{email}\",\"firstName\":\"Parity\",\"lastName\":\"Customer\",\"realmRoles\":[\"admin\"]}"'
     expect: {change: representation, operation: UPDATE, resource: USER}
   - name: locked user re-enabled
     logger: org.keycloak.events
@@ -61,7 +93,7 @@ cases:
     logger: org.keycloak.events
     message: 'operationType="UPDATE", realmId="00000000-0000-4000-8000-000000000001", realmName="fintechbankx", clientId="00000000-0000-4000-8000-0000000000c1", userId="00000000-0000-4000-8000-0000000000a1", ipAddress="127.0.0.6", resourceType="USER", resourcePath="users/{uuid}", representation="{\"requiredActions\":[\"UPDATE_PASSWORD\"],\"totp\":false}"'
     expect: {change: representation, operation: UPDATE, resource: USER}
-  - name: whole representation written back (adapter before the minimal-representation change)
+  - name: whole GET representation written back (id, enabled, requiredActions beyond the profile)
     logger: org.keycloak.events
     message: 'operationType="UPDATE", realmId="00000000-0000-4000-8000-000000000001", realmName="fintechbankx", clientId="00000000-0000-4000-8000-0000000000c1", userId="00000000-0000-4000-8000-0000000000a1", ipAddress="127.0.0.6", resourceType="USER", resourcePath="users/{uuid}", representation="{\"id\":\"{uuid}\",\"username\":\"parity-customer\",\"enabled\":true,\"emailVerified\":true,\"email\":\"{email}\",\"requiredActions\":[],\"attributes\":{\"customer_id\":[\"{customer_id}\"]}}"'
     expect: {change: representation, operation: UPDATE, resource: USER}
@@ -69,6 +101,32 @@ cases:
     logger: org.keycloak.events
     message: 'operationType="UPDATE", realmId="00000000-0000-4000-8000-000000000001", realmName="fintechbankx", clientId="00000000-0000-4000-8000-0000000000c1", userId="00000000-0000-4000-8000-0000000000a1", ipAddress="127.0.0.6", resourceType="USER", resourcePath="users/{uuid}", representation="{\"attributes\":{\"customer_id\":[\"{customer_id}\"],\"locale\":[\"en\"]}}"'
     expect: none
+  # Operations on paths below the user, other resources, and anything outside the
+  # /customers members (groups, clients, realm) alert as change=operation.
+  - name: execute-actions e-mail sent
+    logger: org.keycloak.events
+    message: 'operationType="ACTION", realmId="00000000-0000-4000-8000-000000000001", realmName="fintechbankx", clientId="00000000-0000-4000-8000-0000000000c1", userId="00000000-0000-4000-8000-0000000000a1", ipAddress="127.0.0.6", resourceType="USER", resourcePath="users/{uuid}/execute-actions-email"'
+    expect: {change: operation, operation: ACTION, resource: USER}
+  - name: credential removed
+    logger: org.keycloak.events
+    message: 'operationType="DELETE", realmId="00000000-0000-4000-8000-000000000001", realmName="fintechbankx", clientId="00000000-0000-4000-8000-0000000000c1", userId="00000000-0000-4000-8000-0000000000a1", ipAddress="127.0.0.6", resourceType="USER", resourcePath="users/{uuid}/credentials/{uuid}"'
+    expect: {change: operation, operation: DELETE, resource: USER}
+  - name: credential label updated (UPDATE USER below the user path)
+    logger: org.keycloak.events
+    message: 'operationType="UPDATE", realmId="00000000-0000-4000-8000-000000000001", realmName="fintechbankx", clientId="00000000-0000-4000-8000-0000000000c1", userId="00000000-0000-4000-8000-0000000000a1", ipAddress="127.0.0.6", resourceType="USER", resourcePath="users/{uuid}/credentials/{uuid}/userLabel"'
+    expect: {change: operation, operation: UPDATE, resource: USER}
+  - name: federated identity linked
+    logger: org.keycloak.events
+    message: 'operationType="CREATE", realmId="00000000-0000-4000-8000-000000000001", realmName="fintechbankx", clientId="00000000-0000-4000-8000-0000000000c1", userId="00000000-0000-4000-8000-0000000000a1", ipAddress="127.0.0.6", resourceType="USER", resourcePath="users/{uuid}/federated-identity/external-idp", representation="{\"identityProvider\":\"external-idp\",\"userId\":\"{uuid}\",\"userName\":\"parity-customer\"}"'
+    expect: {change: operation, operation: CREATE, resource: USER}
+  - name: realm role mapped to a user
+    logger: org.keycloak.events
+    message: 'operationType="CREATE", realmId="00000000-0000-4000-8000-000000000001", realmName="fintechbankx", clientId="00000000-0000-4000-8000-0000000000c1", userId="00000000-0000-4000-8000-0000000000a1", ipAddress="127.0.0.6", resourceType="REALM_ROLE_MAPPING", resourcePath="users/{uuid}/role-mappings/realm", representation="[{\"id\":\"{uuid}\",\"name\":\"admin\"}]"'
+    expect: {change: operation, operation: CREATE, resource: REALM_ROLE_MAPPING}
+  - name: group /customers itself updated
+    logger: org.keycloak.events
+    message: 'operationType="UPDATE", realmId="00000000-0000-4000-8000-000000000001", realmName="fintechbankx", clientId="00000000-0000-4000-8000-0000000000c1", userId="00000000-0000-4000-8000-0000000000a1", ipAddress="127.0.0.6", resourceType="GROUP", resourcePath="groups/{uuid}", representation="{\"name\":\"customers\",\"attributes\":{}}"'
+    expect: {change: operation, operation: UPDATE, resource: GROUP}
   - name: realm import Job (master admin) deletes a client
     logger: org.keycloak.events
     message: 'operationType="DELETE", realmId="00000000-0000-4000-8000-000000000002", realmName="master", clientId="00000000-0000-4000-8000-0000000000c2", userId="00000000-0000-4000-8000-0000000000a2", ipAddress="127.0.0.6", resourceType="CLIENT", resourcePath="clients/{uuid}"'
