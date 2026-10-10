@@ -36,6 +36,9 @@ cases:
   - name: products history-guard check failure pages the Open Data squad, not the open-finance namespace squad
     labels: {alertname: OpenProductsHistoryGuardCheckFailed, severity: critical, squad: open-data, namespace: open-finance, service_id: svc-of-open-products-catalog, job_name: open-products-catalog-service-history-guard-check-29123456, reason: BackoffLimitExceeded}
     receivers: [open-data-pager, open-data-tickets, sre-pager, sre-tickets]
+  - name: products history-guard CronJob not running (suspended) pages the Open Data squad, not the open-finance namespace squad
+    labels: {alertname: OpenProductsHistoryGuardCheckNotRunning, severity: critical, squad: open-data, namespace: open-finance, service_id: svc-of-open-products-catalog, cronjob: open-products-catalog-service-history-guard-check, state: suspended}
+    receivers: [open-data-pager, open-data-tickets, sre-pager, sre-tickets]
   - name: open-data squad warning is a ticket
     labels: {alertname: SomeOpenDataWarning, severity: warning, squad: open-data, namespace: open-finance}
     receivers: [open-data-tickets, sre-tickets]

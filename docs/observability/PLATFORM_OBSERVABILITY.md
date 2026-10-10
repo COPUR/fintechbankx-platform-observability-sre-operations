@@ -111,7 +111,11 @@ Services may also ship their own PodMonitor/PrometheusRule; Prometheus selects t
   to that environment, so it pages. It sets `squad=open-data` and `service_id=svc-of-open-products-catalog`
   itself (the series carry no squad, and namespace `open-finance` would reach the open-finance squad), and stays
   firing until the failed Job is deleted after the investigation (runbook). While it fires, an Alertmanager inhibit
-  rule mutes the default `KubeJobFailed` for the same `namespace` and `job_name`.
+  rule mutes the default `KubeJobFailed` for the same `namespace` and `job_name`. Its companion
+  `OpenProductsHistoryGuardCheckNotRunning` (critical, same routing and the same release-blocker reasoning) fires
+  when that CronJob is suspended (`kube_cronjob_spec_suspend == 1`), has had no successful run for more than 45
+  minutes (`kube_cronjob_status_last_successful_time`, three schedules), or was created more than 45 minutes ago
+  and never succeeded; label `state` says which.
 
 - Log-based alerts run in the Loki ruler (backend pods; rules from ConfigMaps labelled `loki_rule`, local ruler
   storage, Alertmanager of kube-prometheus-stack). `KeycloakServiceAccountAdminEventOutOfScope` (critical) fires
