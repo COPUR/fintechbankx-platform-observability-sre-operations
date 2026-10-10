@@ -3,9 +3,10 @@
 # 26.7.5 with spi-events-listener--jboss-logging--include-representation=true),
 # after the collector privacy processors (user paths become users/{uuid},
 # customer ids {customer_id}, e-mail addresses {email}, username, firstName,
-# lastName and userName values {name}). Ids are placeholders. The two cases
-# marked "collector output" are copied verbatim from the redaction test's
-# expected output (scripts/validate/testdata/otel-privacy/expected.json);
+# lastName and userName values {name}; user-event details such as username
+# and first_name {name}). Ids are placeholders. The cases marked "collector
+# output" are copied verbatim from the redaction test's expected output
+# (scripts/validate/testdata/otel-privacy/expected.json);
 # keycloak_events_check.py --self-test fails if they drift apart.
 #
 # In the admin-event message realmId/realmName/clientId/userId describe the
@@ -152,6 +153,18 @@ cases:
   - name: service-account token request (user event, not an admin event)
     logger: org.keycloak.events
     message: 'type="CLIENT_LOGIN", realmId="00000000-0000-4000-8000-000000000001", realmName="fintechbankx", clientId="svc-cus-profile-kyc", userId="00000000-0000-4000-8000-0000000000a1", ipAddress="127.0.0.6", grant_type="client_credentials", username="service-account-svc-cus-profile-kyc"'
+    expect: none
+  - name: collector output of a LOGIN user event (username masked; not an admin event)
+    logger: org.keycloak.events
+    message: 'type="LOGIN", realmId="00000000-0000-4000-8000-000000000001", realmName="fintechbankx", clientId="fbx-retail-web", userId="00000000-0000-4000-8000-0000000000a2", sessionId="00000000-0000-4000-8000-0000000000b2", ipAddress="127.0.0.6", auth_method="openid-connect", auth_type="code", response_type="code", redirect_uri="https://app.example.test/oauth/callback", consent="no_consent_required", code_id="00000000-0000-4000-8000-0000000000b2", username="{name}", response_mode="query", authSessionParentId="00000000-0000-4000-8000-0000000000b2", authSessionTabId="pQrStUvWxYz"'
+    expect: none
+  - name: collector output of a LOGIN_ERROR user event with an attempted username (masked; not an admin event)
+    logger: org.keycloak.events
+    message: 'type="LOGIN_ERROR", realmId="00000000-0000-4000-8000-000000000001", realmName="fintechbankx", clientId="fbx-retail-web", userId="null", ipAddress="127.0.0.6", error="user_not_found", auth_method="openid-connect", auth_type="code", response_type="code", redirect_uri="https://app.example.test/oauth/callback", code_id="00000000-0000-4000-8000-0000000000b3", username="{name}", response_mode="query", authSessionParentId="00000000-0000-4000-8000-0000000000b3", authSessionTabId="aBcDeFgHiJk"'
+    expect: none
+  - name: collector output of an UPDATE_PROFILE user event (previous and updated names masked; not an admin event)
+    logger: org.keycloak.events
+    message: 'type="UPDATE_PROFILE", realmId="00000000-0000-4000-8000-000000000001", realmName="fintechbankx", clientId="fbx-retail-web", userId="00000000-0000-4000-8000-0000000000a2", ipAddress="127.0.0.6", auth_method="openid-connect", context="ACCOUNT", previous_first_name="{name}", updated_first_name="{name}", previous_last_name="{name}", updated_last_name="{name}", previous_username="{name}", updated_username="{name}"'
     expect: none
   - name: an application log line quoting an admin event is not an event
     logger: org.keycloak.services

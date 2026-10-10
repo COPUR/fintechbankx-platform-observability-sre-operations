@@ -194,6 +194,7 @@ Both files carry identical copies; the redaction test fails if they drift.
 | JWT | `eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*` | `{jwt}` |
 | E-mail | `[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}` | `{email}` |
 | Name in a Keycloak admin-event user representation (`username`, `userName`, `firstName`, `lastName`): string bodies containing `org.keycloak.events` (JSON console line, representation quotes `\\\"`) and map bodies with `loggerName` `org.keycloak.events` (quotes `\"`) | `(\\{3}"(?:username\|userName\|firstName\|lastName)\\{3}":\s*\\{3}")(?:[^\\"]\|\\+[^\\"]\|\\{4,}")*(\\{3}")` (map bodies: one backslash, `\\{2,}"` for an escaped quote); a quote inside the value keeps more backslashes than the closing quote, so it does not end the match | key kept, value `{name}` |
+| Name in a Keycloak user-event detail (LOGIN, LOGIN_ERROR with the attempted username, UPDATE_PROFILE, ...): jboss-logging `key="value"` details `username`, `first_name`, `last_name` (also `userName`, `firstName`, `lastName`), their `previous_` and `updated_` forms and `identity_provider_identity`; string bodies containing `org.keycloak.events` (JSON console line, quotes `\"`) and map bodies with `loggerName` `org.keycloak.events` (quotes `"`). E-mail details are covered by the e-mail pattern; `auth_method`, `auth_type`, `error` and the other details stay readable | `(?i)(\b(?:(?:previous_\|updated_)?(?:user_?name\|first_?name\|last_?name)\|identity_provider_identity)=\\")(?:[^\\"]\|\\+[^\\"]\|\\{2,}")*(\\")` (map bodies: `="` and `"` delimiters, `\\.` for an escaped character) | key kept, value `{name}` (`username="{name}"`) |
 | Emirates ID | `\b784-?\d{4}-?\d{7}-?\d\b` | `{national_id}` |
 | UAE mobile (`+971`, `00971` or `971`) | `(?:\+\|\b00\|\b)971[ -]?5\d(?:[ -]?\d){7}\b` | `{phone}` |
 | UAE mobile, local format (`05x xxx xxxx`, any separators) | `\b05\d(?:[ -]?\d){7}\b` | `{phone}` |
@@ -266,6 +267,10 @@ and its expected output.
   UUIDs outside URLs and path segments are kept on purpose. Phone numbers without a `+` are masked only in the
   UAE mobile formats (`971`, `00971`, local `05x`); other `00` international prefixes are not; national ids only in the Emirates ID format. Client IPs are masked only in the two Envoy
   fields named above. SQL masking covers single-quoted strings and numbers, not double-quoted or hex literals.
+- Keycloak user events: names are masked only in jboss-logging `key="value"` form (double quotes, the Keycloak 26
+  default); a CR that sets another quote character for the jboss-logging listener bypasses the rule. Other
+  personal details, for example `previous_`/`updated_` custom user attributes, get only the catch-all patterns;
+  `userId` (an id, not a name) and `ipAddress` are kept.
 - False positives over-redact rather than leak. There is no Luhn or mod-97 check, so any matching number or
   IBAN-shaped token is masked (any ten-digit number starting `05` is masked as a phone); lowercase IBANs written
   with spaces, or of length 16 or 32, are masked only in upper case; any `?` followed by text in a string log body is treated as a query string.

@@ -513,6 +513,161 @@
          }
         }
        ]
+      },
+      {
+       "timeUnixNano": "1791441431000000000",
+       "body": {
+        "stringValue": "{\"timestamp\":\"2026-10-08T11:25:02.000Z\",\"sequence\":11,\"loggerClassName\":\"org.jboss.logging.Logger\",\"loggerName\":\"org.keycloak.events\",\"level\":\"INFO\",\"message\":\"type=\\\"LOGIN\\\", realmId=\\\"00000000-0000-4000-8000-000000000001\\\", realmName=\\\"fintechbankx\\\", clientId=\\\"fbx-retail-web\\\", userId=\\\"00000000-0000-4000-8000-0000000000a2\\\", sessionId=\\\"00000000-0000-4000-8000-0000000000b2\\\", ipAddress=\\\"127.0.0.6\\\", auth_method=\\\"openid-connect\\\", auth_type=\\\"code\\\", response_type=\\\"code\\\", redirect_uri=\\\"https://app.example.test/oauth/callback\\\", consent=\\\"no_consent_required\\\", code_id=\\\"00000000-0000-4000-8000-0000000000b2\\\", username=\\\"parity.customer\\\", response_mode=\\\"query\\\", authSessionParentId=\\\"00000000-0000-4000-8000-0000000000b2\\\", authSessionTabId=\\\"pQrStUvWxYz\\\"\",\"threadName\":\"executor-thread-2\",\"threadId\":31,\"mdc\":{},\"ndc\":\"\",\"hostName\":\"keycloak-1\",\"processName\":\"java\",\"processId\":1}"
+       },
+       "attributes": [
+        {
+         "key": "fbx.test.case",
+         "value": {
+          "stringValue": "keycloak-user-event-login"
+         }
+        }
+       ]
+      },
+      {
+       "timeUnixNano": "1791441431000000000",
+       "body": {
+        "stringValue": "{\"timestamp\":\"2026-10-08T11:25:02.000Z\",\"sequence\":12,\"loggerClassName\":\"org.jboss.logging.Logger\",\"loggerName\":\"org.keycloak.events\",\"level\":\"WARN\",\"message\":\"type=\\\"LOGIN_ERROR\\\", realmId=\\\"00000000-0000-4000-8000-000000000001\\\", realmName=\\\"fintechbankx\\\", clientId=\\\"fbx-retail-web\\\", userId=\\\"null\\\", ipAddress=\\\"127.0.0.6\\\", error=\\\"user_not_found\\\", auth_method=\\\"openid-connect\\\", auth_type=\\\"code\\\", response_type=\\\"code\\\", redirect_uri=\\\"https://app.example.test/oauth/callback\\\", code_id=\\\"00000000-0000-4000-8000-0000000000b3\\\", username=\\\"parity.o\\\\\\\"brien\\\", response_mode=\\\"query\\\", authSessionParentId=\\\"00000000-0000-4000-8000-0000000000b3\\\", authSessionTabId=\\\"aBcDeFgHiJk\\\"\",\"threadName\":\"executor-thread-2\",\"threadId\":31,\"mdc\":{},\"ndc\":\"\",\"hostName\":\"keycloak-1\",\"processName\":\"java\",\"processId\":1}"
+       },
+       "attributes": [
+        {
+         "key": "fbx.test.case",
+         "value": {
+          "stringValue": "keycloak-user-event-login-error"
+         }
+        }
+       ]
+      },
+      {
+       "timeUnixNano": "1791441431000000000",
+       "body": {
+        "stringValue": "{\"timestamp\":\"2026-10-08T11:25:02.000Z\",\"sequence\":13,\"loggerClassName\":\"org.jboss.logging.Logger\",\"loggerName\":\"org.keycloak.events\",\"level\":\"INFO\",\"message\":\"type=\\\"UPDATE_PROFILE\\\", realmId=\\\"00000000-0000-4000-8000-000000000001\\\", realmName=\\\"fintechbankx\\\", clientId=\\\"fbx-retail-web\\\", userId=\\\"00000000-0000-4000-8000-0000000000a2\\\", ipAddress=\\\"127.0.0.6\\\", auth_method=\\\"openid-connect\\\", context=\\\"ACCOUNT\\\", previous_first_name=\\\"Parity\\\", updated_first_name=\\\"Parita\\\", previous_last_name=\\\"O\\\\\\\"Brien\\\", updated_last_name=\\\"Customer\\\", previous_username=\\\"parity.customer\\\", updated_username=\\\"parita.customer\\\"\",\"threadName\":\"executor-thread-2\",\"threadId\":31,\"mdc\":{},\"ndc\":\"\",\"hostName\":\"keycloak-1\",\"processName\":\"java\",\"processId\":1}"
+       },
+       "attributes": [
+        {
+         "key": "fbx.test.case",
+         "value": {
+          "stringValue": "keycloak-user-event-update-profile"
+         }
+        }
+       ]
+      },
+      {
+       "timeUnixNano": "1791441431000000000",
+       "body": {
+        "kvlistValue": {
+         "values": [
+          {
+           "key": "loggerName",
+           "value": {
+            "stringValue": "org.keycloak.events"
+           }
+          },
+          {
+           "key": "level",
+           "value": {
+            "stringValue": "INFO"
+           }
+          },
+          {
+           "key": "message",
+           "value": {
+            "stringValue": "type=\"LOGIN\", realmId=\"00000000-0000-4000-8000-000000000001\", realmName=\"fintechbankx\", clientId=\"fbx-retail-web\", userId=\"00000000-0000-4000-8000-0000000000a2\", sessionId=\"00000000-0000-4000-8000-0000000000b2\", ipAddress=\"127.0.0.6\", auth_method=\"openid-connect\", auth_type=\"code\", response_type=\"code\", redirect_uri=\"https://app.example.test/oauth/callback\", consent=\"no_consent_required\", code_id=\"00000000-0000-4000-8000-0000000000b2\", username=\"parity.customer\", response_mode=\"query\", authSessionParentId=\"00000000-0000-4000-8000-0000000000b2\", authSessionTabId=\"pQrStUvWxYz\""
+           }
+          }
+         ]
+        }
+       },
+       "attributes": [
+        {
+         "key": "fbx.test.case",
+         "value": {
+          "stringValue": "keycloak-user-event-login-map-body"
+         }
+        }
+       ]
+      },
+      {
+       "timeUnixNano": "1791441431000000000",
+       "body": {
+        "kvlistValue": {
+         "values": [
+          {
+           "key": "loggerName",
+           "value": {
+            "stringValue": "org.keycloak.events"
+           }
+          },
+          {
+           "key": "level",
+           "value": {
+            "stringValue": "WARN"
+           }
+          },
+          {
+           "key": "message",
+           "value": {
+            "stringValue": "type=\"LOGIN_ERROR\", realmId=\"00000000-0000-4000-8000-000000000001\", realmName=\"fintechbankx\", clientId=\"fbx-retail-web\", userId=\"null\", ipAddress=\"127.0.0.6\", error=\"user_not_found\", auth_method=\"openid-connect\", auth_type=\"code\", response_type=\"code\", redirect_uri=\"https://app.example.test/oauth/callback\", code_id=\"00000000-0000-4000-8000-0000000000b3\", username=\"parity.o\\\"brien\", response_mode=\"query\", authSessionParentId=\"00000000-0000-4000-8000-0000000000b3\", authSessionTabId=\"aBcDeFgHiJk\""
+           }
+          }
+         ]
+        }
+       },
+       "attributes": [
+        {
+         "key": "fbx.test.case",
+         "value": {
+          "stringValue": "keycloak-user-event-login-error-map-body"
+         }
+        }
+       ]
+      },
+      {
+       "timeUnixNano": "1791441431000000000",
+       "body": {
+        "stringValue": "{\"logger\":\"com.bank.customer.Audit\",\"message\":\"username=\\\"parity.customer\\\"\"}"
+       },
+       "attributes": [
+        {
+         "key": "fbx.test.case",
+         "value": {
+          "stringValue": "not-keycloak-user-event"
+         }
+        }
+       ]
+      },
+      {
+       "timeUnixNano": "1791441431000000000",
+       "body": {
+        "kvlistValue": {
+         "values": [
+          {
+           "key": "loggerName",
+           "value": {
+            "stringValue": "com.bank.customer.Audit"
+           }
+          },
+          {
+           "key": "message",
+           "value": {
+            "stringValue": "username=\"parity.customer\""
+           }
+          }
+         ]
+        }
+       },
+       "attributes": [
+        {
+         "key": "fbx.test.case",
+         "value": {
+          "stringValue": "not-keycloak-user-event-map-body"
+         }
+        }
+       ]
       }
      ]
     }
