@@ -40,6 +40,7 @@ an inline endpoint.
 - [KafkaUnderReplicatedPartitions](KafkaUnderReplicatedPartitions.md)
 - [KeycloakServiceAccountAdminEventOutOfScope](KeycloakServiceAccountAdminEventOutOfScope.md)
 - [LoanCreditReservationOperatorAttention](LoanCreditReservationOperatorAttention.md)
+- [LoanCreditReservationSignalMissing](LoanCreditReservationSignalMissing.md)
 - [LoanCreditReservationsPendingTooLong](LoanCreditReservationsPendingTooLong.md)
 - [MeshAuthorizationDenials](MeshAuthorizationDenials.md)
 - [MeshMtlsHandshakeFailures](MeshMtlsHandshakeFailures.md)

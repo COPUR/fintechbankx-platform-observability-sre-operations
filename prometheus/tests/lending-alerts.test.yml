@@ -100,3 +100,67 @@ tests:
             exp_annotations:
               summary: svc-ln-loan-lifecycle (squad lending) has had credit reservations pending with the customer service for 10 minutes or more (3 now).
               runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/LoanCreditReservationsPendingTooLong.md
+
+  - name: the loan service exports outbox metrics but no reservation gauge for an hour
+    interval: 1m
+    input_series:
+      - series: 'outbox_oldest_pending_age_seconds{namespace="lending",squad="lending",service="svc-ln-loan-lifecycle",service_id="svc-ln-loan-lifecycle",pod="l-1"}'
+        values: '0x80'
+      # other relays are not asked for loan gauges
+      - series: 'outbox_oldest_pending_age_seconds{namespace="payments",squad="payments",service_id="svc-pay-initiation-settlement",pod="p-1"}'
+        values: '0x80'
+    alert_rule_test:
+      - eval_time: 59m
+        alertname: LoanCreditReservationSignalMissing
+        exp_alerts: []
+      - eval_time: 61m
+        alertname: LoanCreditReservationSignalMissing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              squad: lending
+              namespace: lending
+              service_id: svc-ln-loan-lifecycle
+            exp_annotations:
+              summary: svc-ln-loan-lifecycle (squad lending) exports outbox metrics but neither loan_credit_reservations_pending nor loan_credit_reservations_operator; a stuck or unsettled credit reservation would not alert.
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/LoanCreditReservationSignalMissing.md
+
+  - name: either reservation gauge is enough; no squad tag routes by namespace
+    interval: 1m
+    input_series:
+      - series: 'outbox_oldest_pending_age_seconds{namespace="lending",service_id="svc-ln-loan-lifecycle",pod="l-1"}'
+        values: '0x80'
+      - series: 'loan_credit_reservations_operator{namespace="lending",service_id="svc-ln-loan-lifecycle",pod="l-1",reason="unconfirmed"}'
+        values: '0x80'
+      # a second pod exporting outbox metrics without the gauges (old image during a rollout): the
+      # service has the signal, so nothing is missing
+      - series: 'outbox_oldest_pending_age_seconds{namespace="lending",service_id="svc-ln-loan-lifecycle",pod="l-2"}'
+        values: '0x80'
+    alert_rule_test:
+      - eval_time: 75m
+        alertname: LoanCreditReservationSignalMissing
+        exp_alerts: []
+
+  - name: the signal goes missing after a release and comes back
+    interval: 1m
+    input_series:
+      - series: 'outbox_oldest_pending_age_seconds{namespace="lending",service_id="svc-ln-loan-lifecycle",pod="l-1"}'
+        values: '0x150'
+      # pending gauge exported for 10 minutes, then gone (renamed in a release)
+      - series: 'loan_credit_reservations_pending{namespace="lending",service_id="svc-ln-loan-lifecycle",pod="l-1"}'
+        values: '0x10'
+    alert_rule_test:
+      - eval_time: 70m
+        alertname: LoanCreditReservationSignalMissing
+        exp_alerts: []
+      - eval_time: 80m
+        alertname: LoanCreditReservationSignalMissing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              squad: lending
+              namespace: lending
+              service_id: svc-ln-loan-lifecycle
+            exp_annotations:
+              summary: svc-ln-loan-lifecycle (squad lending) exports outbox metrics but neither loan_credit_reservations_pending nor loan_credit_reservations_operator; a stuck or unsettled credit reservation would not alert.
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/LoanCreditReservationSignalMissing.md

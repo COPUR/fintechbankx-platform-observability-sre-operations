@@ -34,3 +34,15 @@ spec:
       annotations:
         summary: '{{ $labels.service_id }} (squad {{ $labels.squad }}) has had credit reservations pending with the customer service for 10 minutes or more ({{ printf "%.0f" $value }} now).'
         runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/LoanCreditReservationsPendingTooLong.md
+    - alert: LoanCreditReservationSignalMissing
+      expr: |
+        label_replace(label_replace(label_join(
+          group by (namespace, squad, service_id) (outbox_oldest_pending_age_seconds{service_id="svc-ln-loan-lifecycle"})
+            unless on (namespace, service_id) {__name__=~"loan_credit_reservations_(operator|pending)", service_id="svc-ln-loan-lifecycle"},
+          "squad_or_namespace", ";", "squad", "namespace"), "squad", "$1", "squad_or_namespace", ";?([^;]+).*"), "squad_or_namespace", "", "squad_or_namespace", ".*")
+      for: 1h
+      labels:
+        severity: warning
+      annotations:
+        summary: '{{ $labels.service_id }} (squad {{ $labels.squad }}) exports outbox metrics but neither loan_credit_reservations_pending nor loan_credit_reservations_operator; a stuck or unsettled credit reservation would not alert.'
+        runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/LoanCreditReservationSignalMissing.md
