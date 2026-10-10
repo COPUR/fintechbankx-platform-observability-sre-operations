@@ -559,6 +559,20 @@
       {
        "timeUnixNano": "1791441431000000000",
        "body": {
+        "stringValue": "{\"timestamp\":\"2026-10-08T11:25:03.000Z\",\"sequence\":14,\"loggerClassName\":\"org.jboss.logging.Logger\",\"loggerName\":\"org.keycloak.events\",\"level\":\"INFO\",\"message\":\"type=\\\"IMPERSONATE\\\", realmId=\\\"00000000-0000-4000-8000-000000000001\\\", realmName=\\\"fintechbankx\\\", clientId=\\\"null\\\", userId=\\\"00000000-0000-4000-8000-0000000000a2\\\", sessionId=\\\"00000000-0000-4000-8000-0000000000b4\\\", ipAddress=\\\"127.0.0.6\\\", impersonator_realm=\\\"master\\\", impersonator=\\\"staff.o\\\\\\\"operator\\\"\",\"threadName\":\"executor-thread-3\",\"threadId\":33,\"mdc\":{},\"ndc\":\"\",\"hostName\":\"keycloak-0\",\"processName\":\"java\",\"processId\":1}"
+       },
+       "attributes": [
+        {
+         "key": "fbx.test.case",
+         "value": {
+          "stringValue": "keycloak-user-event-impersonate"
+         }
+        }
+       ]
+      },
+      {
+       "timeUnixNano": "1791441431000000000",
+       "body": {
         "kvlistValue": {
          "values": [
           {
@@ -622,6 +636,41 @@
          "key": "fbx.test.case",
          "value": {
           "stringValue": "keycloak-user-event-login-error-map-body"
+         }
+        }
+       ]
+      },
+      {
+       "timeUnixNano": "1791441431000000000",
+       "body": {
+        "kvlistValue": {
+         "values": [
+          {
+           "key": "loggerName",
+           "value": {
+            "stringValue": "org.keycloak.events"
+           }
+          },
+          {
+           "key": "level",
+           "value": {
+            "stringValue": "INFO"
+           }
+          },
+          {
+           "key": "message",
+           "value": {
+            "stringValue": "type=\"IMPERSONATE\", realmId=\"00000000-0000-4000-8000-000000000001\", realmName=\"fintechbankx\", clientId=\"null\", userId=\"00000000-0000-4000-8000-0000000000a2\", sessionId=\"00000000-0000-4000-8000-0000000000b4\", ipAddress=\"127.0.0.6\", impersonator_realm=\"master\", impersonator=\"staff.operator\""
+           }
+          }
+         ]
+        }
+       },
+       "attributes": [
+        {
+         "key": "fbx.test.case",
+         "value": {
+          "stringValue": "keycloak-user-event-impersonate-map-body"
          }
         }
        ]

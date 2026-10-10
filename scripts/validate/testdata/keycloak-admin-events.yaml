@@ -3,8 +3,8 @@
 # 26.7.5 with spi-events-listener--jboss-logging--include-representation=true),
 # after the collector privacy processors (user paths become users/{uuid},
 # customer ids {customer_id}, e-mail addresses {email}, username, firstName,
-# lastName and userName values {name}; user-event details such as username
-# and first_name {name}). Ids are placeholders. The cases marked "collector
+# lastName and userName values {name}; user-event details such as username,
+# first_name and impersonator {name}). Ids are placeholders. The cases marked "collector
 # output" are copied verbatim from the redaction test's expected output
 # (scripts/validate/testdata/otel-privacy/expected.json);
 # keycloak_events_check.py --self-test fails if they drift apart.
@@ -173,6 +173,10 @@ cases:
   - name: collector output of an UPDATE_PROFILE user event (previous and updated names masked; not an admin event)
     logger: org.keycloak.events
     message: 'type="UPDATE_PROFILE", realmId="00000000-0000-4000-8000-000000000001", realmName="fintechbankx", clientId="fbx-retail-web", userId="00000000-0000-4000-8000-0000000000a2", ipAddress="127.0.0.6", auth_method="openid-connect", context="ACCOUNT", previous_first_name="{name}", updated_first_name="{name}", previous_last_name="{name}", updated_last_name="{name}", previous_username="{name}", updated_username="{name}"'
+    expect: none
+  - name: collector output of an IMPERSONATE user event (the staff impersonator masked; not an admin event)
+    logger: org.keycloak.events
+    message: 'type="IMPERSONATE", realmId="00000000-0000-4000-8000-000000000001", realmName="fintechbankx", clientId="null", userId="00000000-0000-4000-8000-0000000000a2", sessionId="00000000-0000-4000-8000-0000000000b4", ipAddress="127.0.0.6", impersonator_realm="master", impersonator="{name}"'
     expect: none
   - name: an application log line quoting an admin event is not an event
     logger: org.keycloak.services

@@ -160,6 +160,12 @@
     "fbx.test.case": "keycloak-user-event-update-profile"
    }
   },
+  "keycloak-user-event-impersonate": {
+   "body": "{\"timestamp\":\"2026-10-08T11:25:03.000Z\",\"sequence\":14,\"loggerClassName\":\"org.jboss.logging.Logger\",\"loggerName\":\"org.keycloak.events\",\"level\":\"INFO\",\"message\":\"type=\\\"IMPERSONATE\\\", realmId=\\\"00000000-0000-4000-8000-000000000001\\\", realmName=\\\"fintechbankx\\\", clientId=\\\"null\\\", userId=\\\"00000000-0000-4000-8000-0000000000a2\\\", sessionId=\\\"00000000-0000-4000-8000-0000000000b4\\\", ipAddress=\\\"127.0.0.6\\\", impersonator_realm=\\\"master\\\", impersonator=\\\"{name}\\\"\",\"threadName\":\"executor-thread-3\",\"threadId\":33,\"mdc\":{},\"ndc\":\"\",\"hostName\":\"keycloak-0\",\"processName\":\"java\",\"processId\":1}",
+   "attributes": {
+    "fbx.test.case": "keycloak-user-event-impersonate"
+   }
+  },
   "keycloak-user-event-login-map-body": {
    "body": {
     "loggerName": "org.keycloak.events",
@@ -178,6 +184,16 @@
    },
    "attributes": {
     "fbx.test.case": "keycloak-user-event-login-error-map-body"
+   }
+  },
+  "keycloak-user-event-impersonate-map-body": {
+   "body": {
+    "loggerName": "org.keycloak.events",
+    "level": "INFO",
+    "message": "type=\"IMPERSONATE\", realmId=\"00000000-0000-4000-8000-000000000001\", realmName=\"fintechbankx\", clientId=\"null\", userId=\"00000000-0000-4000-8000-0000000000a2\", sessionId=\"00000000-0000-4000-8000-0000000000b4\", ipAddress=\"127.0.0.6\", impersonator_realm=\"master\", impersonator=\"{name}\""
+   },
+   "attributes": {
+    "fbx.test.case": "keycloak-user-event-impersonate-map-body"
    }
   },
   "not-keycloak-user-event": {

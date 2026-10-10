@@ -202,7 +202,8 @@ def classify(event):
 
 PRIVACY_EXPECTED = os.path.join(ROOT, "scripts", "validate", "testdata", "otel-privacy", "expected.json")
 # Clear-text names in the redaction fixtures' input (logs.json); none may survive.
-COLLECTOR_CLEAR = ("parity.customer", "Parity", "Customer", "Parita", "parita", "Brien", "brien")
+COLLECTOR_CLEAR = ("parity.customer", "Parity", "Customer", "Parita", "parita", "Brien", "brien",
+                   "staff.o", "operator")
 
 
 def collector_messages():
