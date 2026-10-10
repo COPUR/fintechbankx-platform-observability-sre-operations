@@ -108,7 +108,7 @@ Services may also ship their own PodMonitor/PrometheusRule; Prometheus selects t
   Keycloak admin event other than an `UPDATE` on a `USER` at `users/<id>`, a user update that disables the user or
   sets credentials, or a user update whose representation writes anything besides the profile (`username`, `email`,
   `firstName`, `lastName`, `emailVerified`, `attributes`). E-mail and name changes through `svc-cus-profile-kyc`
-  are accepted residual risk owned by the customer squad (runbook). Source: the jboss-logging admin-event lines of Keycloak (Keycloak event metrics cover user events
+  are residual risk proposed for the customer squad to own (runbook; not in force until signed). Source: the jboss-logging admin-event lines of Keycloak (Keycloak event metrics cover user events
   only, so Prometheus cannot see admin events). `scripts/validate/loki_rules_test.py` runs the rules in a local
   Loki on captured event lines.
 
@@ -288,7 +288,8 @@ dashboard and alert history for the drill window. None has been run from this re
   `spi-events-listener--jboss-logging--include-representation=true` on the identity Keycloak (identity
   repository branch; not merged); until then only the operation-based case alerts.
   `scripts/validate/keycloak_events_check.py` checks the CR. The `representation` case alerts on every identity
-  link until the customer service PUTs only the profile keys (it writes the whole GET representation back today). Loki to Alertmanager traffic needs a mesh
+  link until the customer service PUTs only the profile keys (it writes the whole GET representation back today), so
+  it is severity warning (tickets, no pager) until that adapter is released and back to critical in the change after. Loki to Alertmanager traffic needs a mesh
   AuthorizationPolicy allowing service account `loki` to reach Alertmanager on 9093 (mesh repository; not
   verified). Keycloak logs ids, not client names, for the actor.
 - Names in Keycloak admin-event representations are masked to `{name}` (key kept, so the admin-event alert still

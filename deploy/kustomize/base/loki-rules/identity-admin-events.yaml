@@ -108,4 +108,10 @@ groups:
         labels:
           <<: *kc-admin-labels
           change: representation
+          # Ticket, not page, until the customer adapter that PUTs only the
+          # profile keys is released (the released adapter still writes the whole
+          # representation back, so every identity link matches). The change that
+          # follows that release removes this override (back to critical) and the
+          # severity_by_change entry in the Loki fixtures.
+          severity: warning
         annotations: *kc-admin-annotations

@@ -22,6 +22,12 @@
 # count. scripts/validate/keycloak_events_check.py --self-test checks every
 # expect against the alert policy (classify) and that the cases cover every
 # change that must alert and the allowed full-profile update.
+# Alert severity per change label; any change not listed must be critical.
+# representation is a ticket (warning) until the customer adapter that PUTs only
+# the profile keys is released; the change that follows that release removes
+# this entry and the rule's override (runbook).
+severity_by_change:
+  representation: warning
 stream:
   k8s.namespace.name: identity
   fintechbankx.service_id: svc-idn-keycloak-ldap
@@ -64,7 +70,7 @@ cases:
     logger: org.keycloak.events
     message: 'operationType="UPDATE", realmId="00000000-0000-4000-8000-000000000001", realmName="fintechbankx", clientId="00000000-0000-4000-8000-0000000000c1", userId="00000000-0000-4000-8000-0000000000a1", ipAddress="127.0.0.6", resourceType="USER", resourcePath="users/{uuid}", representation="{\"email\":\"{email}\"}"'
     expect: none
-  - name: identity link with the full profile written back unchanged (svc-cus-profile-kyc linkCustomer)
+  - name: the body the profile-only customer adapter sends (username, firstName, lastName, email, emailVerified, attributes)
     logger: org.keycloak.events
     message: 'operationType="UPDATE", realmId="00000000-0000-4000-8000-000000000001", realmName="fintechbankx", clientId="00000000-0000-4000-8000-0000000000c1", userId="00000000-0000-4000-8000-0000000000a1", ipAddress="127.0.0.6", resourceType="USER", resourcePath="users/{uuid}", representation="{\"username\":\"{name}\",\"firstName\":\"{name}\",\"lastName\":\"{name}\",\"email\":\"{email}\",\"emailVerified\":true,\"attributes\":{\"customer_id\":[\"{customer_id}\"],\"locale\":[\"en\"]}}"'
     expect: none

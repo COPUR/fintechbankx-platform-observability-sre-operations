@@ -10,7 +10,7 @@ Alertmanager (`alertmanager.config` in `deploy/values/kube-prometheus-stack.yaml
 | Team | Matches | `critical` | `warning` (and `critical`) |
 | --- | --- | --- | --- |
 | lending, payments, customer, risk, compliance, open-finance, platform | `squad="<team>"`, or `squad=""` and `namespace="<team>"` | `<team>-pager` (PagerDuty) | `<team>-tickets` (Slack `#fbx-<team>-alerts`) |
-| security (stand-in) | `team="security"` (KeycloakServiceAccountAdminEventOutOfScope; the customer squad route matches too) | `platform-pager` | `platform-tickets` |
+| security (stand-in) | `team="security"` (KeycloakServiceAccountAdminEventOutOfScope, critical except `change=representation`, warning for now; the customer squad route matches too) | `platform-pager` | `platform-tickets` |
 | SRE backstop | every alert, after the routes above | `sre-pager` | `sre-tickets` |
 
 No security on-call receiver is named yet: the `team="security"` route uses the platform squad's receivers until

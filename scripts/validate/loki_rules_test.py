@@ -175,7 +175,15 @@ def main():
                 ok = False
                 print(f"loki-rules: FAIL unexpected alert change={g[0]} operation={g[1]} resource={g[2]} ({n} event(s))",
                       file=sys.stderr)
+        # severity per change (default critical): change=representation is a
+        # ticket until the profile-only customer adapter is released
+        severities = spec.get("severity_by_change") or {}
         for a in alerts:
+            want_sev = severities.get(a["labels"].get("change"), "critical")
+            if a["state"] == "firing" and a["labels"].get("severity") != want_sev:
+                ok = False
+                print(f"loki-rules: FAIL alert change={a['labels'].get('change')} has severity "
+                      f"{a['labels'].get('severity')}, expected {want_sev}", file=sys.stderr)
             missing = [k for k in ("severity", "squad", "service_id") if not a["labels"].get(k)]
             missing += [k for k in ("summary", "runbook_url") if not a["annotations"].get(k)]
             # Alertmanager routes team=security to the security on-call
