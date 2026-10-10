@@ -385,6 +385,30 @@ tests:
               description: 'The 15-minute history-guard check is a release blocker for open-finance: do not promote or upgrade open-products-catalog-service there until the CronJob runs and a run succeeds. A run that fails pages separately as OpenProductsHistoryGuardCheckFailed.'
               runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OpenProductsHistoryGuardCheckNotRunning.md
 
+  - name: a suspended verify CronJob that never succeeded pages as suspended only, not also as never_succeeded
+    interval: 1m
+    input_series:
+      # suspended from creation: no run, so no kube_cronjob_status_last_successful_time series
+      - series: 'kube_cronjob_created{namespace="open-finance",cronjob="open-products-catalog-service-history-guard-check",job="kube-state-metrics",instance="ksm-1"}'
+        values: '0x75'
+      - series: 'kube_cronjob_spec_suspend{namespace="open-finance",cronjob="open-products-catalog-service-history-guard-check",job="kube-state-metrics",instance="ksm-1"}'
+        values: '1x75'
+    alert_rule_test:
+      - eval_time: 50m
+        alertname: OpenProductsHistoryGuardCheckNotRunning
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              squad: open-data
+              service_id: svc-of-open-products-catalog
+              namespace: open-finance
+              cronjob: open-products-catalog-service-history-guard-check
+              state: suspended
+            exp_annotations:
+              summary: 'History-guard check CronJob open-products-catalog-service-history-guard-check in open-finance is suspended: there is no recent successful fbx_history_guard.verify() run, so nobody knows whether the open-products-catalog history guard is armed and intact, and releases to this environment are blocked.'
+              description: 'The 15-minute history-guard check is a release blocker for open-finance: do not promote or upgrade open-products-catalog-service there until the CronJob runs and a run succeeds. A run that fails pages separately as OpenProductsHistoryGuardCheckFailed.'
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OpenProductsHistoryGuardCheckNotRunning.md
+
   - name: a recently created verify CronJob, a recent success, other CronJobs and other namespaces stay silent
     interval: 1m
     input_series:
