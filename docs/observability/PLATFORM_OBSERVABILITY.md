@@ -191,6 +191,7 @@ Both files carry identical copies; the redaction test fails if they drift.
 | API key header | `(?i)\b(x-api-key)(["']?\s*:\s*["']?)[^\s,;&"']+` | `x-api-key: {secret}` |
 | JWT | `eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*` | `{jwt}` |
 | E-mail | `[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}` | `{email}` |
+| Name in a Keycloak admin-event user representation (`username`, `userName`, `firstName`, `lastName`): string bodies containing `org.keycloak.events` (JSON console line, representation quotes `\\\"`) and map bodies with `loggerName` `org.keycloak.events` (quotes `\"`) | `(\\{3}"(?:username\|userName\|firstName\|lastName)\\{3}":\s*\\{3}")(?:[^\\"]\|\\+[^\\"]\|\\{4,}")*(\\{3}")` (map bodies: one backslash, `\\{2,}"` for an escaped quote); a quote inside the value keeps more backslashes than the closing quote, so it does not end the match | key kept, value `{name}` |
 | Emirates ID | `\b784-?\d{4}-?\d{7}-?\d\b` | `{national_id}` |
 | UAE mobile (`+971`, `00971` or `971`) | `(?:\+\|\b00\|\b)971[ -]?5\d(?:[ -]?\d){7}\b` | `{phone}` |
 | UAE mobile, local format (`05x xxx xxxx`, any separators) | `\b05\d(?:[ -]?\d){7}\b` | `{phone}` |
@@ -288,9 +289,9 @@ dashboard and alert history for the drill window. None has been run from this re
   link until the customer service PUTs only the profile keys (it writes the whole GET representation back today). Loki to Alertmanager traffic needs a mesh
   AuthorizationPolicy allowing service account `loki` to reach Alertmanager on 9093 (mesh repository; not
   verified). Keycloak logs ids, not client names, for the actor.
-- With include-representation on, the identity link's profile write-back puts customers' `firstName`, `lastName`
-  and `username` into the Keycloak event log lines in Loki; the collector masks e-mail addresses only. A
-  name-masking rule for Keycloak representations (and its privacy-test fixture) is not in place yet.
+- Names in Keycloak admin-event representations are masked to `{name}` (key kept, so the admin-event alert still
+  sees which fields were written); other services' log lines are not touched by that rule (services must not log
+  names). Map bodies keep user path UUIDs (the `/{uuid}` rule applies to string bodies only).
 - Series names from YACE (`aws_rds_*`, `aws_kafka_*`, `dimension_*` labels) follow YACE conventions but have not
   been compared with a live exporter.
 - `MeshMtlsHandshakeFailures` needs Envoy `ssl` stats included by the mesh (`proxyStatsMatcher`).

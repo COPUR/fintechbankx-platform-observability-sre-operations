@@ -247,6 +247,10 @@ config:
             - replace_pattern(body, "(?i)\\b(x-api-key)([\\\"']?\\s*:\\s*[\\\"']?)[^\\s,;&\\\"']+", "$${1}$${2}{secret}") where IsString(body)
             - replace_pattern(body, "eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]*", "{jwt}") where IsString(body)
             - replace_pattern(body, "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}", "{email}") where IsString(body)
+            # Keycloak admin events: username and name values in the user representation
+            # (JSON console line, representation quotes escaped as \\\"); the key stays so the
+            # admin-event alert still sees which fields were written
+            - replace_pattern(body, "(\\\\{3}\"(?:username|userName|firstName|lastName)\\\\{3}\":\\s*\\\\{3}\")(?:[^\\\\\"]|\\\\+[^\\\\\"]|\\\\{4,}\")*(\\\\{3}\")", "$${1}{name}$${2}") where IsString(body) and IsMatch(body, "org\\.keycloak\\.events")
             - replace_pattern(body, "\\b784-?\\d{4}-?\\d{7}-?\\d\\b", "{national_id}") where IsString(body)
             - replace_pattern(body, "(?:\\+|\\b00|\\b)971[ -]?5\\d(?:[ -]?\\d){7}\\b", "{phone}") where IsString(body)
             - replace_pattern(body, "\\b05\\d(?:[ -]?\\d){7}\\b", "{phone}") where IsString(body)
@@ -279,6 +283,7 @@ config:
             - replace_all_patterns(body, "value", "(?i)\\b(x-api-key)([\\\"']?\\s*:\\s*[\\\"']?)[^\\s,;&\\\"']+", "$${1}$${2}{secret}") where IsMap(body)
             - replace_all_patterns(body, "value", "eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]*", "{jwt}") where IsMap(body)
             - replace_all_patterns(body, "value", "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}", "{email}") where IsMap(body)
+            - replace_all_patterns(body, "value", "(\\\\\"(?:username|userName|firstName|lastName)\\\\\":\\s*\\\\\")(?:[^\\\\\"]|\\\\+[^\\\\\"]|\\\\{2,}\")*(\\\\\")", "$${1}{name}$${2}") where IsMap(body) and body["loggerName"] == "org.keycloak.events"
             - replace_all_patterns(body, "value", "\\b784-?\\d{4}-?\\d{7}-?\\d\\b", "{national_id}") where IsMap(body)
             - replace_all_patterns(body, "value", "(?:\\+|\\b00|\\b)971[ -]?5\\d(?:[ -]?\\d){7}\\b", "{phone}") where IsMap(body)
             - replace_all_patterns(body, "value", "\\b05\\d(?:[ -]?\\d){7}\\b", "{phone}") where IsMap(body)

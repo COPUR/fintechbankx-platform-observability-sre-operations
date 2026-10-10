@@ -138,6 +138,25 @@ def classify(event):
     return None
 
 
+PRIVACY_EXPECTED = os.path.join(ROOT, "scripts", "validate", "testdata", "otel-privacy", "expected.json")
+# Clear-text names in the redaction fixtures' input (logs.json); none may survive.
+COLLECTOR_CLEAR = ("parity.customer", "Parity", "Customer")
+
+
+def collector_messages():
+    """Keycloak messages as the collector writes them (redaction test expected output)."""
+    with open(PRIVACY_EXPECTED) as fh:
+        logs = json.load(fh)["logs"]
+    out = {}
+    for case, rec in logs.items():
+        body = rec["body"]
+        if isinstance(body, str) and body.startswith("{") and '"org.keycloak.events"' in body:
+            out[case] = json.loads(body)["message"]
+        elif isinstance(body, dict) and body.get("loggerName") == "org.keycloak.events":
+            out[case] = body["message"]
+    return out
+
+
 def event_fixture_problems(path=EVENTS):
     with open(path) as fh:
         cases = yaml.safe_load(fh)["cases"]
@@ -156,8 +175,18 @@ def event_fixture_problems(path=EVENTS):
         if event and got is None and isinstance(event["rep"], dict) and PROFILE_STRINGS <= set(event["rep"]):
             allowed_profile = True
     out += [f"event fixtures: no alerting case covers {k}" for k, ok in covered.items() if not ok]
+    # The collector masks names and e-mail in representations; the rule must see
+    # the masked lines exactly as the redaction test says the collector writes them.
+    messages = {c["message"] for c in cases}
+    for case, msg in collector_messages().items():
+        if msg not in messages:
+            out.append(f"event fixtures: no case carries the collector output of redaction fixture {case} verbatim")
+        if any(v in msg for v in COLLECTOR_CLEAR):
+            out.append(f"redaction fixture {case}: collector output still shows a name")
     if not allowed_profile:
         out.append("event fixtures: no case shows the allowed full-profile update (username, email, firstName, lastName)")
+    if len(collector_messages()) < 2:
+        out.append("redaction fixtures: fewer than two Keycloak admin-event cases in otel-privacy/expected.json")
     return out, len(cases)
 
 

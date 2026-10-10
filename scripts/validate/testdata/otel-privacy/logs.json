@@ -456,6 +456,63 @@
          }
         }
        ]
+      },
+      {
+       "timeUnixNano": "1791441431000000000",
+       "body": {
+        "stringValue": "{\"timestamp\":\"2026-10-08T11:24:48.000Z\",\"sequence\":7,\"loggerClassName\":\"org.jboss.logging.Logger\",\"loggerName\":\"org.keycloak.events\",\"level\":\"INFO\",\"message\":\"operationType=\\\"UPDATE\\\", realmId=\\\"00000000-0000-4000-8000-000000000001\\\", realmName=\\\"fintechbankx\\\", clientId=\\\"00000000-0000-4000-8000-0000000000c1\\\", userId=\\\"00000000-0000-4000-8000-0000000000a1\\\", ipAddress=\\\"127.0.0.6\\\", resourceType=\\\"USER\\\", resourcePath=\\\"users/0f8fad5b-d9cb-469f-a165-70867728950e\\\", representation=\\\"{\\\\\\\"username\\\\\\\":\\\\\\\"parity.customer\\\\\\\",\\\\\\\"email\\\\\\\":\\\\\\\"parity.customer@example.test\\\\\\\",\\\\\\\"firstName\\\\\\\":\\\\\\\"Parity\\\\\\\",\\\\\\\"lastName\\\\\\\":\\\\\\\"O\\\\\\\\\\\\\\\"Brien Customer\\\\\\\",\\\\\\\"emailVerified\\\\\\\":true,\\\\\\\"attributes\\\\\\\":{\\\\\\\"customer_id\\\\\\\":[\\\\\\\"CUST-0A1B2C3D\\\\\\\"],\\\\\\\"locale\\\\\\\":[\\\\\\\"en\\\\\\\"]}}\\\"\",\"threadName\":\"executor-thread-1\",\"threadId\":27,\"mdc\":{},\"ndc\":\"\",\"hostName\":\"keycloak-0\",\"processName\":\"java\",\"processId\":1}"
+       },
+       "attributes": [
+        {
+         "key": "fbx.test.case",
+         "value": {
+          "stringValue": "keycloak-admin-event"
+         }
+        }
+       ]
+      },
+      {
+       "timeUnixNano": "1791441431000000000",
+       "body": {
+        "kvlistValue": {
+         "values": [
+          {
+           "key": "loggerName",
+           "value": {
+            "stringValue": "org.keycloak.events"
+           }
+          },
+          {
+           "key": "message",
+           "value": {
+            "stringValue": "operationType=\"UPDATE\", realmId=\"00000000-0000-4000-8000-000000000001\", realmName=\"fintechbankx\", clientId=\"00000000-0000-4000-8000-0000000000c1\", userId=\"00000000-0000-4000-8000-0000000000a1\", ipAddress=\"127.0.0.6\", resourceType=\"USER\", resourcePath=\"users/0f8fad5b-d9cb-469f-a165-70867728950e\", representation=\"{\\\"firstName\\\":\\\"\\\",\\\"lastName\\\":\\\"Customer\\\",\\\"federatedIdentities\\\":[{\\\"identityProvider\\\":\\\"external-idp\\\",\\\"userName\\\":\\\"parity.customer\\\"}]}\""
+           }
+          }
+         ]
+        }
+       },
+       "attributes": [
+        {
+         "key": "fbx.test.case",
+         "value": {
+          "stringValue": "keycloak-admin-event-map-body"
+         }
+        }
+       ]
+      },
+      {
+       "timeUnixNano": "1791441431000000000",
+       "body": {
+        "stringValue": "{\"logger\":\"com.bank.customer.Audit\",\"message\":\"representation=\\\\\\\"{\\\\\\\"firstName\\\\\\\":\\\\\\\"Parity\\\\\\\"}\\\\\\\"\"}"
+       },
+       "attributes": [
+        {
+         "key": "fbx.test.case",
+         "value": {
+          "stringValue": "not-keycloak-representation"
+         }
+        }
+       ]
       }
      ]
     }

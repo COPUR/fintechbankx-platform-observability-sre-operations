@@ -120,6 +120,27 @@
     "service.name": "svc-pay-initiation-settlement",
     "k8s.namespace.name": "payments"
    }
+  },
+  "keycloak-admin-event": {
+   "body": "{\"timestamp\":\"2026-10-08T11:24:48.000Z\",\"sequence\":7,\"loggerClassName\":\"org.jboss.logging.Logger\",\"loggerName\":\"org.keycloak.events\",\"level\":\"INFO\",\"message\":\"operationType=\\\"UPDATE\\\", realmId=\\\"00000000-0000-4000-8000-000000000001\\\", realmName=\\\"fintechbankx\\\", clientId=\\\"00000000-0000-4000-8000-0000000000c1\\\", userId=\\\"00000000-0000-4000-8000-0000000000a1\\\", ipAddress=\\\"127.0.0.6\\\", resourceType=\\\"USER\\\", resourcePath=\\\"users/{uuid}\\\", representation=\\\"{\\\\\\\"username\\\\\\\":\\\\\\\"{name}\\\\\\\",\\\\\\\"email\\\\\\\":\\\\\\\"{email}\\\\\\\",\\\\\\\"firstName\\\\\\\":\\\\\\\"{name}\\\\\\\",\\\\\\\"lastName\\\\\\\":\\\\\\\"{name}\\\\\\\",\\\\\\\"emailVerified\\\\\\\":true,\\\\\\\"attributes\\\\\\\":{\\\\\\\"customer_id\\\\\\\":[\\\\\\\"{customer_id}\\\\\\\"],\\\\\\\"locale\\\\\\\":[\\\\\\\"en\\\\\\\"]}}\\\"\",\"threadName\":\"executor-thread-1\",\"threadId\":27,\"mdc\":{},\"ndc\":\"\",\"hostName\":\"keycloak-0\",\"processName\":\"java\",\"processId\":1}",
+   "attributes": {
+    "fbx.test.case": "keycloak-admin-event"
+   }
+  },
+  "keycloak-admin-event-map-body": {
+   "body": {
+    "loggerName": "org.keycloak.events",
+    "message": "operationType=\"UPDATE\", realmId=\"00000000-0000-4000-8000-000000000001\", realmName=\"fintechbankx\", clientId=\"00000000-0000-4000-8000-0000000000c1\", userId=\"00000000-0000-4000-8000-0000000000a1\", ipAddress=\"127.0.0.6\", resourceType=\"USER\", resourcePath=\"users/0f8fad5b-d9cb-469f-a165-70867728950e\", representation=\"{\\\"firstName\\\":\\\"{name}\\\",\\\"lastName\\\":\\\"{name}\\\",\\\"federatedIdentities\\\":[{\\\"identityProvider\\\":\\\"external-idp\\\",\\\"userName\\\":\\\"{name}\\\"}]}\""
+   },
+   "attributes": {
+    "fbx.test.case": "keycloak-admin-event-map-body"
+   }
+  },
+  "not-keycloak-representation": {
+   "body": "{\"logger\":\"com.bank.customer.Audit\",\"message\":\"representation=\\\\\\\"{\\\\\\\"firstName\\\\\\\":\\\\\\\"Parity\\\\\\\"}\\\\\\\"\"}",
+   "attributes": {
+    "fbx.test.case": "not-keycloak-representation"
+   }
   }
  },
  "metrics": {
