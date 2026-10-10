@@ -7,7 +7,8 @@ Severity: critical (pages the Open Data squad; the SRE pager is the backstop). S
 
 A history-guard check Job of the products catalog (`svc-of-open-products-catalog`, repository
 `fintechbankx-openfinance-open-data-products-catalog`) failed in namespace `open-finance`
-(`kube_job_status_failed > 0`). The check runs the service image in check mode, calls
+(`kube_job_status_failed > 0`, or `kube_job_failed{condition="true"}` when the Job failed before any of its pods
+failed). The check runs the service image in check mode, calls
 `fbx_history_guard.verify()` as the runtime role and exits non-zero unless the answer is `armed, intact`. Two
 workloads run it, with `backoffLimit: 0` and `activeDeadlineSeconds: 300`:
 
@@ -18,7 +19,9 @@ workloads run it, with `backoffLimit: 0` and `activeDeadlineSeconds: 300`:
 
 Label `reason` comes from kube-state-metrics: `BackoffLimitExceeded` means the check exited non-zero (a `verify()`
 answer other than `armed, intact`, or a start-up or connection error); `DeadlineExceeded` means it ran longer than
-300 s (usually a database connection that never completed).
+300 s (usually a database connection that never completed). **No `reason` label** means the Job failed before any
+pod failed: the deadline ran out while no pod was running, usually because the pod was never created (a
+ResourceQuota or an admission webhook refused it). The check did not run at all.
 
 **A failed check is a release blocker for the environment.** Until the cause is known, the append-only
 `product_history` may be unprotected. The alert keeps firing while the failed Job exists, even after a later run
@@ -50,6 +53,10 @@ act on.
      ExternalSecret `open-products-catalog-service-db` (synced, not expired), the ConfigMap holding the RDS CA
      bundle, namespace egress to Aurora for pods labelled `app.kubernetes.io/component=history-guard-check`, and
      Aurora health (AuroraCpuHigh, AuroraFreeableMemoryLow). The guard state is unknown until a run passes.
+   - No `reason` label and no pod to read logs from: `kubectl -n open-finance describe job <job_name>` shows the
+     `Failed` condition, and `kubectl -n open-finance get events --field-selector involvedObject.name=<job_name>`
+     shows why no pod was created (`FailedCreate`: quota exceeded, or an admission webhook denied it). Fix that
+     first; the guard state is unknown until a run passes.
 3. Was a break-glass change planned? Look for an approved change ticket and for the annotation
    `fintechbankx.io/history-guard-break-glass` on Deployment `open-products-catalog-service`, which a break-glass
    release (`historyGuardCheck.breakGlassTicket`) sets. During an approved break-glass the CronJob is expected to

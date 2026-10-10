@@ -15,14 +15,16 @@ spec:
       expr: |
         max by (namespace, job_name, reason) (
           (
-            kube_job_status_failed{namespace="open-finance", job_name="open-products-catalog-service-history-guard-gate"}
+            kube_job_status_failed{namespace="open-finance"} > 0
+            or on (namespace, job_name)
+            kube_job_failed{namespace="open-finance", condition="true"} == 1
+          )
+          and on (namespace, job_name)
+          (
+            kube_job_owner{namespace="open-finance", owner_kind="CronJob", owner_name="open-products-catalog-service-history-guard-check"}
             or
-            (
-              kube_job_status_failed{namespace="open-finance"}
-              and on (namespace, job_name)
-              kube_job_owner{namespace="open-finance", owner_kind="CronJob", owner_name="open-products-catalog-service-history-guard-check"}
-            )
-          ) > 0
+            kube_job_status_failed{namespace="open-finance", job_name="open-products-catalog-service-history-guard-gate"}
+          )
         )
       labels:
         severity: critical

@@ -2,7 +2,11 @@
 # (prometheus/rules/open-data-products.rules.yml). Input series are shaped like
 # kube-state-metrics v2 job metrics: kube_job_status_failed carries one series
 # per failure reason once the Job has failed (1 for the reason that applies),
-# and a single reason-less 0 series while nothing has failed.
+# and a single reason-less 0 series while no pod has failed, even when the Job
+# already carries a Failed condition (kube-state-metrics v2.13 job.go reads the
+# conditions only when status.failed > 0). kube_job_failed{condition} carries
+# one series per condition status (true, false, unknown) once the Job has a
+# Failed condition.
 rule_files:
   - ../rules/open-data-products.rules.yml
 evaluation_interval: 1m
@@ -128,6 +132,29 @@ tests:
         values: '1x10'
       - series: 'kube_job_status_failed{namespace="open-finance-sandbox",job_name="open-products-catalog-service-history-guard-gate",reason="BackoffLimitExceeded",job="kube-state-metrics",instance="ksm-1"}'
         values: '1x10'
+      # Failed condition with no failed pod, on Jobs that are not the check's
+      - series: 'kube_job_status_failed{namespace="open-finance",job_name="consent-authorization-service-expiry-29123471",job="kube-state-metrics",instance="ksm-1"}'
+        values: '0x10'
+      - series: 'kube_job_failed{namespace="open-finance",job_name="consent-authorization-service-expiry-29123471",condition="true",job="kube-state-metrics",instance="ksm-1"}'
+        values: '1x10'
+      - series: 'kube_job_owner{namespace="open-finance",job_name="consent-authorization-service-expiry-29123471",owner_kind="CronJob",owner_name="consent-authorization-service-expiry",owner_is_controller="true",job="kube-state-metrics",instance="ksm-1"}'
+        values: '1x10'
+      - series: 'kube_job_failed{namespace="open-finance",job_name="open-products-catalog-service-history-guard-gate-copy",condition="true",job="kube-state-metrics",instance="ksm-1"}'
+        values: '1x10'
+      - series: 'kube_job_status_failed{namespace="open-finance-sandbox",job_name="open-products-catalog-service-history-guard-check-29123471",job="kube-state-metrics",instance="ksm-1"}'
+        values: '0x10'
+      - series: 'kube_job_failed{namespace="open-finance-sandbox",job_name="open-products-catalog-service-history-guard-check-29123471",condition="true",job="kube-state-metrics",instance="ksm-1"}'
+        values: '1x10'
+      - series: 'kube_job_owner{namespace="open-finance-sandbox",job_name="open-products-catalog-service-history-guard-check-29123471",owner_kind="CronJob",owner_name="open-products-catalog-service-history-guard-check",owner_is_controller="true",job="kube-state-metrics",instance="ksm-1"}'
+        values: '1x10'
+      # the gate's Failed condition with status False (not a failure): only
+      # condition="true" counts
+      - series: 'kube_job_failed{namespace="open-finance",job_name="open-products-catalog-service-history-guard-gate",condition="true",job="kube-state-metrics",instance="ksm-1"}'
+        values: '0x10'
+      - series: 'kube_job_failed{namespace="open-finance",job_name="open-products-catalog-service-history-guard-gate",condition="false",job="kube-state-metrics",instance="ksm-1"}'
+        values: '1x10'
+      - series: 'kube_job_failed{namespace="open-finance",job_name="open-products-catalog-service-history-guard-gate",condition="unknown",job="kube-state-metrics",instance="ksm-1"}'
+        values: '0x10'
     alert_rule_test:
       - eval_time: 0m
         alertname: OpenProductsHistoryGuardCheckFailed
@@ -146,6 +173,8 @@ tests:
       - series: 'kube_job_status_failed{namespace="open-finance",job_name="open-products-catalog-service-history-guard-check-29123456",reason="BackoffLimitExceeded",job="kube-state-metrics",instance="ksm-1"}'
         values: '1x19 stale'
       - series: 'kube_job_owner{namespace="open-finance",job_name="open-products-catalog-service-history-guard-check-29123456",owner_kind="CronJob",owner_name="open-products-catalog-service-history-guard-check",owner_is_controller="true",job="kube-state-metrics",instance="ksm-1"}'
+        values: '1x19 stale'
+      - series: 'kube_job_failed{namespace="open-finance",job_name="open-products-catalog-service-history-guard-check-29123456",condition="true",job="kube-state-metrics",instance="ksm-1"}'
         values: '1x19 stale'
       # the next scheduled run, 15 minutes later, succeeds
       - series: 'kube_job_status_failed{namespace="open-finance",job_name="open-products-catalog-service-history-guard-check-29123471",job="kube-state-metrics",instance="ksm-1"}'
@@ -170,3 +199,85 @@ tests:
       - eval_time: 21m
         alertname: OpenProductsHistoryGuardCheckFailed
         exp_alerts: []
+
+  # Job controller (Kubernetes v1.30 job_controller.go): when activeDeadlineSeconds
+  # runs out with no active pod (pod creation refused by a ResourceQuota or an
+  # admission webhook), the Job gets condition Failed/DeadlineExceeded and no pod
+  # is ever counted as failed, so kube_job_status_failed stays 0.
+  - name: a check Job or gate that fails before any pod fails pages the Open Data squad
+    interval: 1m
+    input_series:
+      - series: 'kube_job_status_failed{namespace="open-finance",job_name="open-products-catalog-service-history-guard-check-29123486",job="kube-state-metrics",instance="ksm-1"}'
+        values: '0x10'
+      - series: 'kube_job_failed{namespace="open-finance",job_name="open-products-catalog-service-history-guard-check-29123486",condition="true",job="kube-state-metrics",instance="ksm-1"}'
+        values: '_x5 1x5'
+      - series: 'kube_job_failed{namespace="open-finance",job_name="open-products-catalog-service-history-guard-check-29123486",condition="false",job="kube-state-metrics",instance="ksm-1"}'
+        values: '_x5 0x5'
+      - series: 'kube_job_failed{namespace="open-finance",job_name="open-products-catalog-service-history-guard-check-29123486",condition="unknown",job="kube-state-metrics",instance="ksm-1"}'
+        values: '_x5 0x5'
+      - series: 'kube_job_owner{namespace="open-finance",job_name="open-products-catalog-service-history-guard-check-29123486",owner_kind="CronJob",owner_name="open-products-catalog-service-history-guard-check",owner_is_controller="true",job="kube-state-metrics",instance="ksm-1"}'
+        values: '1x10'
+      - series: 'kube_job_status_failed{namespace="open-finance",job_name="open-products-catalog-service-history-guard-gate",job="kube-state-metrics",instance="ksm-1"}'
+        values: '0x10'
+      - series: 'kube_job_failed{namespace="open-finance",job_name="open-products-catalog-service-history-guard-gate",condition="true",job="kube-state-metrics",instance="ksm-1"}'
+        values: '_x5 1x5'
+      - series: 'kube_job_failed{namespace="open-finance",job_name="open-products-catalog-service-history-guard-gate",condition="false",job="kube-state-metrics",instance="ksm-1"}'
+        values: '_x5 0x5'
+      - series: 'kube_job_failed{namespace="open-finance",job_name="open-products-catalog-service-history-guard-gate",condition="unknown",job="kube-state-metrics",instance="ksm-1"}'
+        values: '_x5 0x5'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: OpenProductsHistoryGuardCheckFailed
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: OpenProductsHistoryGuardCheckFailed
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              squad: open-data
+              service_id: svc-of-open-products-catalog
+              namespace: open-finance
+              job_name: open-products-catalog-service-history-guard-check-29123486
+            exp_annotations:
+              summary: 'History-guard check Job open-products-catalog-service-history-guard-check-29123486 failed in open-finance: the open-products-catalog history guard may not be armed and intact, and releases to this environment are blocked.'
+              description: 'fbx_history_guard.verify() did not answer "armed, intact" as the runtime role, or the check could not run to the end. Until the cause is known the append-only product history may be unprotected: do not promote or upgrade open-products-catalog-service in open-finance. The alert stays until the failed Job is deleted after the investigation.'
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OpenProductsHistoryGuardCheckFailed.md
+          - exp_labels:
+              severity: critical
+              squad: open-data
+              service_id: svc-of-open-products-catalog
+              namespace: open-finance
+              job_name: open-products-catalog-service-history-guard-gate
+            exp_annotations:
+              summary: 'History-guard check Job open-products-catalog-service-history-guard-gate failed in open-finance: the open-products-catalog history guard may not be armed and intact, and releases to this environment are blocked.'
+              description: 'fbx_history_guard.verify() did not answer "armed, intact" as the runtime role, or the check could not run to the end. Until the cause is known the append-only product history may be unprotected: do not promote or upgrade open-products-catalog-service in open-finance. The alert stays until the failed Job is deleted after the investigation.'
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OpenProductsHistoryGuardCheckFailed.md
+
+  - name: a Job that both metrics report as failed raises one alert, with its reason
+    interval: 1m
+    input_series:
+      - series: 'kube_job_status_failed{namespace="open-finance",job_name="open-products-catalog-service-history-guard-gate",reason="BackoffLimitExceeded",job="kube-state-metrics",instance="ksm-1"}'
+        values: '1x5'
+      - series: 'kube_job_status_failed{namespace="open-finance",job_name="open-products-catalog-service-history-guard-gate",reason="DeadlineExceeded",job="kube-state-metrics",instance="ksm-1"}'
+        values: '0x5'
+      - series: 'kube_job_failed{namespace="open-finance",job_name="open-products-catalog-service-history-guard-gate",condition="true",job="kube-state-metrics",instance="ksm-1"}'
+        values: '1x5'
+      - series: 'kube_job_failed{namespace="open-finance",job_name="open-products-catalog-service-history-guard-gate",condition="false",job="kube-state-metrics",instance="ksm-1"}'
+        values: '0x5'
+      - series: 'kube_job_failed{namespace="open-finance",job_name="open-products-catalog-service-history-guard-gate",condition="unknown",job="kube-state-metrics",instance="ksm-1"}'
+        values: '0x5'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: OpenProductsHistoryGuardCheckFailed
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              squad: open-data
+              service_id: svc-of-open-products-catalog
+              namespace: open-finance
+              job_name: open-products-catalog-service-history-guard-gate
+              reason: BackoffLimitExceeded
+            exp_annotations:
+              summary: 'History-guard check Job open-products-catalog-service-history-guard-gate failed in open-finance (BackoffLimitExceeded): the open-products-catalog history guard may not be armed and intact, and releases to this environment are blocked.'
+              description: 'fbx_history_guard.verify() did not answer "armed, intact" as the runtime role, or the check could not run to the end. Until the cause is known the append-only product history may be unprotected: do not promote or upgrade open-products-catalog-service in open-finance. The alert stays until the failed Job is deleted after the investigation.'
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OpenProductsHistoryGuardCheckFailed.md

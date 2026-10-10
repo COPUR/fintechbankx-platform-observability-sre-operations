@@ -102,7 +102,8 @@ Services may also ship their own PodMonitor/PrometheusRule; Prometheus selects t
   tags on these gauges carry no identifiers. Routed to the lending squad (`squad=lending` tag, else namespace
   `lending`); kept in AMP remote write.
 - Products catalog history guard (`prometheus/rules/open-data-products.rules.yml`): `OpenProductsHistoryGuardCheckFailed`
-  (critical) fires when kube-state-metrics reports `kube_job_status_failed > 0` for a Job in namespace
+  (critical) fires when kube-state-metrics reports `kube_job_status_failed > 0` (or `kube_job_failed{condition="true"}`
+  when the Job failed before any pod failed, such as a deadline reached with no pod created) for a Job in namespace
   `open-finance` that is owned by CronJob `open-products-catalog-service-history-guard-check` (the 15-minute
   `fbx_history_guard.verify()` check; matched by `kube_job_owner`, so hand-run Jobs count too) or is the
   pre-upgrade gate Job `open-products-catalog-service-history-guard-gate`. A failed scheduled check blocks releases

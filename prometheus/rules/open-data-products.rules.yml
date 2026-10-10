@@ -13,6 +13,14 @@
 # fails the Job. kube-state-metrics then reports kube_job_status_failed{reason}
 # = 1 for the reason that applies (BackoffLimitExceeded: the check exited
 # non-zero; DeadlineExceeded: it ran past activeDeadlineSeconds 300).
+# A Job can also fail before any pod fails: when activeDeadlineSeconds runs out
+# and no pod is running (pod creation refused by a ResourceQuota or an
+# admission webhook), the Job controller sets the Failed condition
+# (DeadlineExceeded) and status.failed stays 0. kube-state-metrics v2 then
+# reports only a reason-less kube_job_status_failed 0, so the rule also takes
+# kube_job_failed{condition="true"} == 1 (the metric the default KubeJobFailed
+# reads), for Jobs that kube_job_status_failed does not already report; such
+# an alert has no reason label.
 # The alert fires while the failed Job object exists: the CronJob keeps its
 # last 3 failed Jobs (failedJobsHistoryLimit) and the gate stays until the next
 # upgrade attempt, so a later successful run does not clear it. A failed check
@@ -29,14 +37,16 @@ groups:
         expr: |
           max by (namespace, job_name, reason) (
             (
-              kube_job_status_failed{namespace="open-finance", job_name="open-products-catalog-service-history-guard-gate"}
+              kube_job_status_failed{namespace="open-finance"} > 0
+              or on (namespace, job_name)
+              kube_job_failed{namespace="open-finance", condition="true"} == 1
+            )
+            and on (namespace, job_name)
+            (
+              kube_job_owner{namespace="open-finance", owner_kind="CronJob", owner_name="open-products-catalog-service-history-guard-check"}
               or
-              (
-                kube_job_status_failed{namespace="open-finance"}
-                and on (namespace, job_name)
-                kube_job_owner{namespace="open-finance", owner_kind="CronJob", owner_name="open-products-catalog-service-history-guard-check"}
-              )
-            ) > 0
+              kube_job_status_failed{namespace="open-finance", job_name="open-products-catalog-service-history-guard-gate"}
+            )
           )
         labels:
           severity: critical
