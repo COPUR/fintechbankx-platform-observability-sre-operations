@@ -62,13 +62,15 @@ actions (`execute-actions-email`, `requiredActions`), role or group changes, and
 `scripts/validate/keycloak_events_check.py --self-test` fails if any of these still-alerting changes stops
 alerting, and it holds the fixture names to the decision: every fixture of a profile-only user update by the
 fintechbankx realm that does not alert must carry, word for word in its name,
-`not accepted, open with decision card 2026-10-08` when it writes `username` or `emailVerified`, and otherwise
-`accepted residual risk, owner decision card 2026-10-10` when it carries `email`, `firstName` or `lastName` (the
-accepted marker on a fixture that writes `username` or `emailVerified` fails), except the two write-back fixtures
-named in the script (`WRITE_BACK`: the body the profile-only customer adapter sends, before and after the
-collector); a marked fixture must still fail the check with its marker dropped; and the marked fixtures together
-must show an e-mail change, a name change, a `username` write and an e-mail change marked verified. Attribute
-writes carry no marker: the sanctioned identity link itself writes `attributes`.
+`not accepted, open with decision card 2026-10-08` when it writes `username` or `emailVerified`, or `attributes`
+together with `email`, `firstName` or `lastName`, and otherwise `accepted residual risk, owner decision card
+2026-10-10` when it carries `email`, `firstName` or `lastName` (the accepted marker on a fixture that needs the
+open one fails), except the two write-back fixtures named in the script (`WRITE_BACK`: the body the profile-only
+customer adapter sends, before and after the collector); a marked fixture must still fail the check with its
+marker dropped; and the marked fixtures together must show an e-mail change, a name change, a `username` write,
+an e-mail change marked verified and an attribute write with an e-mail or name change. An attributes-only write
+carries no marker, although it is not accepted either: the sanctioned identity link itself writes only
+`attributes`, and the rule cannot tell setting `customer_id` from re-pointing it.
 
 Routing is unchanged: platform receivers (security stand-in) with the customer squad copied. A separate decision
 card (2026-10-08, "Keycloak permission"), which asks for a human sign-off on the remaining `manage-members`

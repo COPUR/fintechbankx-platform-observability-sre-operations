@@ -36,14 +36,16 @@ linkCustomer PUT carries) are residual risk accepted for now by the project owne
 Writes of username or emailVerified (and attributes) are silent too, but NOT
 accepted: they stay open with the decision card of 2026-10-08.
 --self-test fails when a fintechbankx profile-only user update that does not
-alert writes username or emailVerified and lacks OPEN_RISK word for word in its
-fixture name, or writes neither, carries email, firstName or lastName and lacks
+alert writes username or emailVerified, or attributes together with email,
+firstName or lastName, and lacks OPEN_RISK word for word in its fixture name, or
+writes none of these, carries email, firstName or lastName and lacks
 ACCEPTED_RISK, unless it is one of the WRITE_BACK fixtures named in this script;
-when ACCEPTED_RISK marks a fixture that writes username or emailVerified; when a
-fixture whose name has either marker would still pass with that marker dropped;
-and when the marked fixtures do not show an e-mail change, a name change, a
-username write and an e-mail change marked verified. Everything else above
-still alerts.
+when ACCEPTED_RISK marks a fixture that needs OPEN_RISK; when a fixture whose
+name has either marker would still pass with that marker dropped; and when the
+marked fixtures do not show an e-mail change, a name change, a username write,
+an e-mail change marked verified and an attribute write with an e-mail or name
+change. An attributes-only write (the identity link's shape) carries no marker.
+Everything else above still alerts.
 
 The three options are pinned in this repository as a contract,
 scripts/validate/contracts/identity-keycloak-event-logging.yaml (a Keycloak CR
@@ -124,9 +126,9 @@ ACCEPTED_MUST_SHOW = {
 # Every fintechbankx profile-only user update that does not alert and whose
 # representation carries email, firstName or lastName shows the accepted change
 # (the rule cannot tell a write-back from a change), so its fixture name carries
-# ACCEPTED_RISK, or OPEN_RISK when it also writes username or emailVerified. The
-# only exceptions are these write-back fixtures, named exactly: the body the
-# profile-only customer adapter sends, before and after the collector.
+# ACCEPTED_RISK, or OPEN_RISK when it also writes username, emailVerified or
+# attributes. The only exceptions are these write-back fixtures, named exactly:
+# the body the profile-only customer adapter sends, before and after the collector.
 WRITE_BACK = (
     "the body the profile-only customer adapter sends (username, firstName, lastName, email, emailVerified, "
     "attributes)",
@@ -134,17 +136,31 @@ WRITE_BACK = (
     "emailVerified, attributes; names and e-mail masked)",
 )
 # Not accepted (decision card, 2026-10-10, covers e-mail and name changes only):
-# the allow-list is also silent when svc-cus-profile-kyc writes username or
-# emailVerified, for example a new e-mail with emailVerified true, which skips
-# the realm's e-mail verification. These stay open with the decision card of
-# 2026-10-08 ("Keycloak permission"). Fixtures that show such a write carry this
-# marker word for word in their names instead of ACCEPTED_RISK (except WRITE_BACK).
+# the allow-list is also silent when svc-cus-profile-kyc writes username,
+# emailVerified or attributes, for example a new e-mail with emailVerified true,
+# which skips the realm's e-mail verification. These stay open with the decision
+# card of 2026-10-08 ("Keycloak permission"). Fixtures that show such a write
+# carry this marker word for word in their names instead of ACCEPTED_RISK (except
+# WRITE_BACK): every one that writes username or emailVerified, and every one
+# that writes attributes together with an e-mail or name change. An
+# attributes-only write carries no marker: it is the shape of the sanctioned
+# identity link, which the rule cannot tell from a re-pointed customer_id.
 OPEN_RISK = "not accepted, open with decision card 2026-10-08"
 OPEN_KEYS = {"username", "emailVerified"}
 OPEN_MUST_SHOW = {
     "username write": lambda rep: "username" in rep,
     "e-mail change marked verified": lambda rep: "email" in rep and rep.get("emailVerified") is True,
+    "attribute write with an e-mail or name change (no username or emailVerified)":
+        lambda rep: not OPEN_KEYS & set(rep) and not_accepted_write(rep),
 }
+
+
+def not_accepted_write(rep):
+    """A profile-only representation that writes what the decision does not accept:
+    username or emailVerified, or attributes together with an e-mail or name change."""
+    return bool(OPEN_KEYS & set(rep)) or (
+        "attributes" in rep and any(pred(rep) for pred in ACCEPTED_MUST_SHOW.values()))
+
 
 # Changes that must alert; each needs at least one alerting fixture.
 MUST_COVER = {
@@ -263,27 +279,30 @@ def event_fixture_problems(path=EVENTS, cases=None):
         if event and got is None and isinstance(event["rep"], dict) and PROFILE_STRINGS <= set(event["rep"]):
             allowed_profile = True
         silent = bool(want is None and event and event["realm"] == "fintechbankx" and profile_only(event["rep"]))
-        open_write = silent and bool(OPEN_KEYS & set(event["rep"]))
+        open_write = silent and not_accepted_write(event["rep"])
         if (silent and not open_write and any(pred(event["rep"]) for pred in ACCEPTED_MUST_SHOW.values())
                 and ACCEPTED_RISK not in c["name"] and c["name"] not in WRITE_BACK):
             out.append(f"event fixture '{c['name']}': shows an e-mail or name change that does not alert without "
                        f"'{ACCEPTED_RISK}' in its name (and is not a WRITE_BACK fixture)")
         if open_write and OPEN_RISK not in c["name"] and c["name"] not in WRITE_BACK:
-            out.append(f"event fixture '{c['name']}': writes username or emailVerified and does not alert without "
-                       f"'{OPEN_RISK}' in its name (and is not a WRITE_BACK fixture)")
+            out.append(f"event fixture '{c['name']}': writes username or emailVerified, or attributes with an e-mail "
+                       f"or name change, and does not alert without '{OPEN_RISK}' in its name (and is not a WRITE_BACK "
+                       "fixture)")
         if "residual risk" in c["name"] and ACCEPTED_RISK not in c["name"]:
             out.append(f"event fixture '{c['name']}': mentions residual risk without '{ACCEPTED_RISK}'")
         if ACCEPTED_RISK in c["name"]:
             if not silent or open_write:
                 out.append(f"event fixture '{c['name']}': accepted residual risk covers only a profile-only "
-                           "user update that does not alert and writes neither username nor emailVerified")
+                           "user update that does not alert and writes neither username nor emailVerified, nor "
+                           "attributes with an e-mail or name change")
             else:
                 for k, pred in ACCEPTED_MUST_SHOW.items():
                     accepted[k] = accepted[k] or pred(event["rep"])
         if OPEN_RISK in c["name"]:
             if not open_write:
                 out.append(f"event fixture '{c['name']}': '{OPEN_RISK}' marks only a profile-only user update that "
-                           "does not alert and writes username or emailVerified")
+                           "does not alert and writes username or emailVerified, or attributes with an e-mail or name "
+                           "change")
             else:
                 for k, pred in OPEN_MUST_SHOW.items():
                     open_shown[k] = open_shown[k] or pred(event["rep"])
@@ -361,7 +380,7 @@ def self_test():
         return 1
     print(f"keycloak-events: self-test OK ({len(files)} CR fixtures; {n_events} admin-event fixtures agree with the "
           f"policy and cover {len(MUST_COVER)} must-alert changes, the allowed profile update and the "
-          f"accepted e-mail and name changes; the open username and emailVerified writes are marked)")
+          f"accepted e-mail and name changes; the open username, emailVerified and attribute writes are marked)")
     return 0
 
 

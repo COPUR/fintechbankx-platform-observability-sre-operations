@@ -67,13 +67,15 @@ cases:
   # Keycloak 26 nulls e-mail and names on an attributes-only PUT, so the
   # customer service PUTs the profile back unchanged. E-mail and name changes
   # through this client are residual risk accepted for now by the project owner
-  # (decision card, 2026-10-10; runbook). Writes of username or emailVerified are
-  # silent too but NOT accepted: they stay open with the decision card of
-  # 2026-10-08. keycloak_events_check.py --self-test requires, word for word in
-  # the case name, "not accepted, open with decision card 2026-10-08" on every
-  # such case that writes username or emailVerified, and otherwise the accepted
-  # marker below on every case that carries email, firstName or lastName, except
-  # its WRITE_BACK cases (the adapter body, here and as collector output below).
+  # (decision card, 2026-10-10; runbook). Writes of username, emailVerified or
+  # attributes are silent too but NOT accepted: they stay open with the decision
+  # card of 2026-10-08. keycloak_events_check.py --self-test requires, word for
+  # word in the case name, "not accepted, open with decision card 2026-10-08" on
+  # every such case that writes username or emailVerified, or attributes together
+  # with email, firstName or lastName, and otherwise the accepted marker below on
+  # every case that carries email, firstName or lastName, except its WRITE_BACK
+  # cases (the adapter body, here and as collector output below). An
+  # attributes-only case (the identity link's shape) carries no marker.
   - name: e-mail changed through a user update (accepted residual risk, owner decision card 2026-10-10)
     logger: org.keycloak.events
     message: 'operationType="UPDATE", realmId="00000000-0000-4000-8000-000000000001", realmName="fintechbankx", clientId="00000000-0000-4000-8000-0000000000c1", userId="00000000-0000-4000-8000-0000000000a1", ipAddress="127.0.0.6", resourceType="USER", resourcePath="users/{uuid}", representation="{\"email\":\"{email}\"}"'
@@ -93,6 +95,10 @@ cases:
   - name: e-mail changed and marked verified, which skips e-mail verification (not accepted, open with decision card 2026-10-08)
     logger: org.keycloak.events
     message: 'operationType="UPDATE", realmId="00000000-0000-4000-8000-000000000001", realmName="fintechbankx", clientId="00000000-0000-4000-8000-0000000000c1", userId="00000000-0000-4000-8000-0000000000a1", ipAddress="127.0.0.6", resourceType="USER", resourcePath="users/{uuid}", representation="{\"email\":\"{email}\",\"emailVerified\":true}"'
+    expect: none
+  - name: e-mail changed and customer_id attribute written (not accepted, open with decision card 2026-10-08)
+    logger: org.keycloak.events
+    message: 'operationType="UPDATE", realmId="00000000-0000-4000-8000-000000000001", realmName="fintechbankx", clientId="00000000-0000-4000-8000-0000000000c1", userId="00000000-0000-4000-8000-0000000000a1", ipAddress="127.0.0.6", resourceType="USER", resourcePath="users/{uuid}", representation="{\"email\":\"{email}\",\"attributes\":{\"customer_id\":[\"{customer_id}\"]}}"'
     expect: none
   # Anything beyond the profile still alerts, one alert per event.
   - name: profile written back with enabled false raises disable only
