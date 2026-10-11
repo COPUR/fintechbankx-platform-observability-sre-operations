@@ -205,8 +205,13 @@ Both files carry identical copies; the redaction test fails if they drift.
      (semconv header attributes are string arrays, which value patterns do not reach; `Authorization` and a bare
      `cookie` log attribute match too).
 2. `transform/privacy` (OTTL, `error_mode: ignore`) masks values in place. The **catch-all** patterns run, in this
-   order, on every span attribute, every span event attribute (`context: spanevent`, e.g. `exception.message`
-   and `exception.stacktrace`), string log bodies, every value of map log bodies (flattened first) and every log attribute:
+   order, on every span attribute, the span's trace state (`trace_state`, an incoming `tracestate` header as
+   received) and status message (`status.message`, which Micrometer Tracing sets to the exception message), every
+   span event name and span event attribute (`context: spanevent`, e.g. `exception.message` and
+   `exception.stacktrace`), string log bodies, every value of map log bodies (flattened first, numbers of 12 or more
+   digits turned into strings), every log attribute and, in traces and logs, every resource attribute value left
+   after the key deletion below and every instrumentation-scope attribute value (`context: scope`; the scope name
+   and version are not touched):
 
 | Value | Pattern (OTTL regex) | Replaced by |
 |---|---|---|
@@ -243,16 +248,60 @@ Field-specific rules:
 | Client address in Envoy JSON access logs | `("x_forwarded_for"\s*:\s*")[^"]*`, `("downstream_remote_address"\s*:\s*")[^"]*` | `{ip}` | string log bodies |
 | SQL literals | `'(?:[^']\|'')*'` and `\b\d+(?:\.\d+)?\b` | `'?'` and `?` | `db.statement`, `db.query.text` |
 
-Map log bodies are flattened before the catch-all runs (`flatten(body)`, three passes): nested maps become dotted
-keys (`request.headers.authorization`) and arrays indexed keys (`items.0`), and every pass also opens maps held in
-arrays, so values down to two levels of maps-inside-arrays are masked. Loki shows such bodies with flattened keys.
+Map log bodies are flattened before the catch-all runs: nested maps become dotted keys
+(`request.headers.authorization`) and arrays indexed keys (`items.0`). In otelcol-contrib 0.111.0 `flatten` never
+descends into an array: it copies each element as it is, and its optional depth argument only limits how many
+levels of maps are merged, so it cannot replace extra passes. Each `flatten(body)` pass therefore opens one more
+level of arrays, and the processor runs **six passes**: a value is masked when it sits in maps nested in up to five
+levels of arrays, or is itself a string element of a sixth. The structured remittance of an ISO 20022 credit
+transfer sits in five nested arrays (`PmtInf`, `CdtTrfTxInf`, `RmtInf.Strd`, `RfrdDocInf`, `LineDtls`); the
+`deep-array-map-body` fixture has exactly that shape and needs every pass. Loki shows such bodies with flattened
+keys.
+
+Numbers in map bodies: the patterns read strings only, so after flattening every integer of 12 or more digits is
+turned into a string. The body is serialised to JSON (`String(body)` into `cache["json"]`), each such integer that
+follows a key is quoted (`"card":4111111111111111` becomes `"card":"4111111111111111"`; the regex skips escaped
+quotes and the opening quote of a string value, so digits inside strings stay as they are), and the text is parsed
+back (`ParseJSON`) only when it then holds a quoted value of 12 or more digits; the catch-all masks them as text
+(`4111111111111111` becomes `{pan}`, `784199012345671` `{national_id}`, `971501234567` `{phone}`, and a double
+printed with that many digits, `5500000000000004.0`, `{pan}`). Twelve digits is the shortest digits-only value a
+pattern masks (a `971` mobile number; a local `05` number cannot be a JSON number), and every integer above 2^53 is
+longer, so every integer a float would round is among the quoted ones. `ParseJSON` reads every other number as a
+64-bit float: exact up to 2^53, so `200` and `100.5` stay `200` and `100.5` in Loki; an integer of 12 or more digits
+that no pattern masks (a 19-digit nanosecond timestamp) stays a string, digit for digit.
 
 Resource attributes: in traces and logs, `context: resource` deletes
-`(?i)^(enduser\..+|customer[._]?id|account[._]?(id|number)|iban|email|phone(_?number)?|mobile)$`. In the
+`(?i)^(enduser\..+|customer[._]?id|account[._]?(id|number)|iban|email|phone(_?number)?|mobile)$`, and the values of
+the remaining resource attributes then get the catch-all patterns. The resource, instrumentation-scope and span
+event attribute contexts run one statement list, shared through the YAML anchor `&attribute_value_masks` in the
+values files (the rendered config has three copies). The test sends a resource carrying the attributes the
+platform's SDKs and collectors set, with realistic values (`service.name`, `service.namespace`, `service.version`,
+`service.instance.id`, `telemetry.sdk.*`, `k8s.*` names, uids and the pod IP, `container.id` and image,
+`host.name`, `host.id`, `os.*`, `process.*` with a full JVM command line, `cloud.*`, `fintechbankx.*`), on a span
+and on a log record, and asserts that every value comes out unchanged. One real shape would be over-redacted: a
+12-digit AWS account id starting `9715` (in `cloud.account.id`, or in an ECR image name) matches the bare `971`
+mobile pattern and becomes `{phone}`. Neither attribute is set in the platform (Spring Boot 3.3 builds the resource
+from `service.name`, the SDK's `telemetry.sdk.*` and `management.opentelemetry.resource-attributes`, which no
+service sets; the agent's `k8sattributes` extracts no image name), so the rule is not scoped. In the
 **metrics** pipelines (agent and gateway), where the gateway's `resource_to_telemetry_conversion` turns resource
 attributes into Prometheus labels, `keep_matching_keys` keeps only `service.*`, `deployment.environment[.name]`,
 `k8s.*`, `fintechbankx.*`, `telemetry.*`, `host.name`, `cloud.*`, `os.*` and `process.runtime.*`; datapoint
 attributes lose the identifier keys above plus `url.path`, `url.full`, `url.query`, `http.target` and `http.url`.
+
+Span links are **dropped**. No OTTL context in 0.111.0 reaches a link's attributes or trace state:
+`pkg/ottl/contexts` has resource, scope, span, spanevent, log, metric and datapoint contexts and no link context,
+and the span context exposes `links` only as the whole list (the getter returns it; the setter replaces it with
+another link list, which no OTTL function builds). Among the other processors of the 0.111.0 contrib
+distribution, the redaction processor reads resource, span, log and datapoint attributes only, the attributes and
+span processors never read links, and the filter processor's conditions have span and span event contexts only.
+`set(links, links)` in `context: span` deletes every link: the setter empties the span's list and then copies the
+source, which is that same, now empty, list. A fixture link with a trace state and attributes must come out
+removed, so the test fails if a collector upgrade changes that setter. What is lost is the link from a span to
+other traces (for example from a batch consumer to the producers of its messages); no platform service creates
+links today. The service images run no OpenTelemetry Java agent (`JarLauncher` entrypoint, `JAVA_TOOL_OPTIONS`
+without `-javaagent`); they trace with Spring Boot 3.3 Micrometer Tracing and its OpenTelemetry bridge, which adds a
+link only when code calls `addLink` (no service does) and records no Kafka spans while Spring Kafka observation is
+off (no service enables it). A service that needs links must change this rule first.
 
 `http.route` is never rewritten: it is already a template and is what dashboards and span metrics group by. The
 catch-all patterns cannot match a route template, and the test asserts it is unchanged. Correlation ids such as
@@ -260,22 +309,29 @@ catch-all patterns cannot match a route template, and the test asserts it is unc
 bodies, only as path segments (`/<uuid>`), never in `key=value` pairs or JSON fields such as `x_request_id`.
 
 Writing rules: the chart passes `config` through `tpl`, so never use double braces in a statement, and write regex
-capture groups as `$${1}` (the collector reads `${...}` as an environment variable and refuses to start).
+capture groups as `$${1}` (the collector reads `${...}` as an environment variable and refuses to start). The
+statement list anchored as `&attribute_value_masks` (span event attributes) is also the resource and scope list:
+a change there applies to all three.
 
 **Test.** [`scripts/validate/otel_privacy_test.py`](../../scripts/validate/otel_privacy_test.py) runs as part of
 `scripts/validate/validate-all.sh charts` for every environment (CI job `obs/manifests`). It takes the agent and
 gateway configs **as rendered by the charts**, keeps their `attributes`, `transform` and `redaction` processors in
 pipeline order, runs them in otelcol-contrib 0.111.0 on loopback and sends the synthetic spans (with an
-`exception` span event and a credential probe), logs (string body, map body, nested map body with arrays of maps,
-Envoy JSON access line, credential probe, deleted keys in prefixed, bare and mixed-case forms) and metrics in
-[`scripts/validate/testdata/otel-privacy/`](../../scripts/validate/testdata/otel-privacy). It compares every span
-name, span attribute, span event attribute, log body, log attribute, metric datapoint attribute and the resource
-attributes of the probe records with `expected.json` on three paths:
+`exception` span event, a credential probe, a probe span whose trace state, status message, event names and link
+carry the probe values, and a span on a resource with realistic values), logs (string body, map body, nested map
+body with arrays of maps, a body five arrays deep, a body with numeric identifiers, Envoy JSON access line,
+credential probe, deleted keys in prefixed, bare and mixed-case forms, a record on the realistic resource) and
+metrics in [`scripts/validate/testdata/otel-privacy/`](../../scripts/validate/testdata/otel-privacy); the probe
+resource and its instrumentation scope carry the probe values too. It compares every span name, span attribute,
+span event name and attribute, log body, log attribute, metric datapoint attribute and, for the records that list
+them, the resource attributes, instrumentation scope (name, version, attributes), span trace state, status
+message and links with `expected.json` on three paths:
 agent, gateway direct, and agent output re-sent through the gateway (masking must be idempotent). It also fails
 when a key that `attributes/privacy` deletes (explicit, or spelled out by a delete pattern) has no span and log
 fixture attribute, and, with `--mutants`, when removing any single rule (one action or one OTTL statement) still
 yields the expected output: every rule must be needed by a fixture. Adding a rule means adding a fixture value
-and its expected output.
+and its expected output. The 266 mutants run in one collector process (about three minutes and 0.9 GB per
+environment).
 
 **Residual risks (not covered by these processors):**
 
@@ -283,12 +339,28 @@ and its expected output.
   outside the allow-list are dropped, but datapoint values of other keys are not pattern-masked, and Prometheus
   scrapes service pods directly (no collector in that path). Identifiers in Micrometer tags or Istio telemetry are
   controlled at the source and by review.
-- **Map log bodies are flattened three times.** Maps nested inside arrays more than two levels deep stay unmasked;
-  non-string leaf values (numbers, booleans) are not pattern-masked.
-- **Arrays are not masked by value.** Attribute values that are arrays (for example HTTP header attributes other
-  than the deleted credential headers) pass through unchanged.
-- **Not covered by any rule:** resource attribute values other than the deleted keys (traces and logs), span event
-  names, span links, and instrumentation-scope attributes.
+- **Map log bodies are opened to a fixed depth.** Maps nested in six or more levels of arrays, and everything in
+  them, pass unmasked (six `flatten` passes, see above). Numbers: integers under 12 digits (no pattern masks such a
+  value as text either) and doubles with a fraction are not masked; an integer under a key that ends in `:` is not
+  quoted, so not masked, and neither are integers in arrays beyond the flatten bound. When a body is re-parsed,
+  those unquoted integers come back as doubles (rounded above 2^53) and a bytes value comes back as its base64
+  string. If the quoting lands inside a string (only a key or an unopened array element that starts with `:` and
+  12 or more digits can cause it), the JSON no longer parses, `error_mode: ignore` skips the re-parse (the
+  collector logs it) and that body's numbers stay unmasked. Log bodies that are arrays, numbers or bytes (neither
+  strings nor maps) are not masked.
+- **Array attribute values are not masked.** OTTL 0.111.0 has no function that edits the elements of an array:
+  `replace_pattern` and `replace_all_patterns` read string values only (an array reads as an empty string).
+  Re-parsing through JSON as for map bodies works only key by key, and the keys that hold arrays are open-ended
+  (`http.request.header.<name>`); doing it on the whole attribute map would turn every integer attribute into a
+  double, including `http.response.status_code`, which the gateway's `keep-http-5xx` tail-sampling policy reads
+  with `Int()` (0 for a double). Credential header attributes are deleted by key whatever their type. The
+  platform's services set no array attributes: their spans come from Micrometer observations, whose key-values
+  are strings, and no service code sets span attributes directly.
+- **Span links are dropped, not masked** (see above): a service that needs links loses them, and an upgrade that
+  changes the `links` setter would let them through unmasked (the test fails first).
+- **Not covered by any rule:** span names beyond the customer-id, UUID and numeric-path rules (Micrometer
+  Tracing names spans from low-cardinality observation names; an e-mail address put into a name stays), the
+  resource and scope `schema_url`, and log `severity_text`.
 - Pattern limits: customer ids in any other format are masked only where they form a numeric path segment.
   UUIDs outside URLs and path segments are kept on purpose. Phone numbers without a `+` are masked only in the
   UAE mobile formats (`971`, `00971`, local `05x`); other `00` international prefixes are not; national ids only in the Emirates ID format. Client IPs are masked only in the two Envoy
@@ -298,7 +370,8 @@ and its expected output.
   personal details, for example `previous_`/`updated_` custom user attributes, get only the catch-all patterns;
   `userId` (an id, not a name) and `ipAddress` are kept.
 - False positives over-redact rather than leak. There is no Luhn or mod-97 check, so any matching number or
-  IBAN-shaped token is masked (any ten-digit number starting `05` is masked as a phone); lowercase IBANs written
+  IBAN-shaped token is masked (any ten-digit number starting `05` is masked as a phone, as would be a 12-digit AWS
+  account id starting `9715` in a resource attribute); lowercase IBANs written
   with spaces, or of length 16 or 32, are masked only in upper case; any `?` followed by text in a string log body is treated as a query string.
 - `error_mode: ignore` skips a failing statement (the collector logs the error) and lets the record through with
   that statement unapplied.

@@ -43,13 +43,96 @@
    },
    "resource": {
     "service.name": "svc-pay-initiation-settlement",
-    "k8s.namespace.name": "payments"
+    "k8s.namespace.name": "payments",
+    "fbx.note": "payer {iban} card {pan} mail {email} intl {phone} uae {phone} eid {national_id} auth Bearer {token} proof DPoP {token} id_token {jwt} cust {customer_id}",
+    "fbx.secrets": "basic Basic {token} form grant_type=authorization_code&code={secret}&client_secret={secret}&password={secret}&client_assertion={secret}&refresh_token={secret} cookie SESSION={cookie}; JSESSIONID={cookie} key x-api-key: {secret} status code=500 local {phone} or {phone} dial {phone} iban {iban} iban16 {iban} trace ae12f0e1d2c3b4a5968778695a4b3c2d amex {pan} hdr Set-Cookie: {cookie}"
    },
    "events": {
     "credential-leak": {
      "exception.message": "basic Basic {token} form grant_type=authorization_code&code={secret}&client_secret={secret}&password={secret}&client_assertion={secret}&refresh_token={secret} cookie SESSION={cookie}; JSESSIONID={cookie} key x-api-key: {secret} status code=500 local {phone} or {phone} dial {phone} iban {iban} iban16 {iban} trace ae12f0e1d2c3b4a5968778695a4b3c2d amex {pan} hdr Set-Cookie: {cookie}"
     }
    }
+  },
+  "eee19b7ec3c1b178": {
+   "name": "span-fields",
+   "attributes": {},
+   "resource": {
+    "service.name": "svc-pay-initiation-settlement",
+    "k8s.namespace.name": "payments",
+    "fbx.note": "payer {iban} card {pan} mail {email} intl {phone} uae {phone} eid {national_id} auth Bearer {token} proof DPoP {token} id_token {jwt} cust {customer_id}",
+    "fbx.secrets": "basic Basic {token} form grant_type=authorization_code&code={secret}&client_secret={secret}&password={secret}&client_assertion={secret}&refresh_token={secret} cookie SESSION={cookie}; JSESSIONID={cookie} key x-api-key: {secret} status code=500 local {phone} or {phone} dial {phone} iban {iban} iban16 {iban} trace ae12f0e1d2c3b4a5968778695a4b3c2d amex {pan} hdr Set-Cookie: {cookie}"
+   },
+   "scope": {
+    "name": "org.springframework.boot",
+    "version": "3.3.6",
+    "attributes": {
+     "fbx.note": "payer {iban} card {pan} mail {email} intl {phone} uae {phone} eid {national_id} auth Bearer {token} proof DPoP {token} id_token {jwt} cust {customer_id}",
+     "fbx.secrets": "basic Basic {token} form grant_type=authorization_code&code={secret}&client_secret={secret}&password={secret}&client_assertion={secret}&refresh_token={secret} cookie SESSION={cookie}; JSESSIONID={cookie} key x-api-key: {secret} status code=500 local {phone} or {phone} dial {phone} iban {iban} iban16 {iban} trace ae12f0e1d2c3b4a5968778695a4b3c2d amex {pan} hdr Set-Cookie: {cookie}"
+    }
+   },
+   "trace_state": "fbx1=payer {iban} card {pan} mail {email} intl {phone} uae {phone} eid {national_id} auth Bearer {token} proof DPoP {token} id_token {jwt} cust {customer_id},fbx2=basic Basic {token} form grant_type=authorization_code&code={secret}&client_secret={secret}&password={secret}&client_assertion={secret}&refresh_token={secret} cookie SESSION={cookie}; JSESSIONID={cookie} key x-api-key: {secret} status code=500 local {phone} or {phone} dial {phone} iban {iban} iban16 {iban} trace ae12f0e1d2c3b4a5968778695a4b3c2d amex {pan} hdr Set-Cookie: {cookie}",
+   "events": {
+    "payer {iban} card {pan} mail {email} intl {phone} uae {phone} eid {national_id} auth Bearer {token} proof DPoP {token} id_token {jwt} cust {customer_id}": {},
+    "basic Basic {token} form grant_type=authorization_code&code={secret}&client_secret={secret}&password={secret}&client_assertion={secret}&refresh_token={secret} cookie SESSION={cookie}; JSESSIONID={cookie} key x-api-key: {secret} status code=500 local {phone} or {phone} dial {phone} iban {iban} iban16 {iban} trace ae12f0e1d2c3b4a5968778695a4b3c2d amex {pan} hdr Set-Cookie: {cookie}": {}
+   },
+   "links": [],
+   "status_message": "payer {iban} card {pan} mail {email} intl {phone} uae {phone} eid {national_id} auth Bearer {token} proof DPoP {token} id_token {jwt} cust {customer_id}; basic Basic {token} form grant_type=authorization_code&code={secret}&client_secret={secret}&password={secret}&client_assertion={secret}&refresh_token={secret} cookie SESSION={cookie}; JSESSIONID={cookie} key x-api-key: {secret} status code=500 local {phone} or {phone} dial {phone} iban {iban} iban16 {iban} trace ae12f0e1d2c3b4a5968778695a4b3c2d amex {pan} hdr Set-Cookie: {cookie}"
+  },
+  "eee19b7ec3c1b179": {
+   "name": "realistic-resource",
+   "attributes": {
+    "http.route": "/api/v1/payments/{paymentId}"
+   },
+   "resource": {
+    "service.name": "svc-pay-initiation-settlement",
+    "service.namespace": "payments",
+    "service.version": "1.4.2",
+    "service.instance.id": "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b",
+    "deployment.environment.name": "prod",
+    "telemetry.sdk.name": "opentelemetry",
+    "telemetry.sdk.language": "java",
+    "telemetry.sdk.version": "1.37.0",
+    "k8s.cluster.name": "fbx-prod",
+    "k8s.namespace.name": "payments",
+    "k8s.deployment.name": "svc-pay-initiation-settlement",
+    "k8s.replicaset.name": "svc-pay-initiation-settlement-7d9f8b6c5d",
+    "k8s.pod.name": "svc-pay-initiation-settlement-7d9f8b6c5d-x2x9z",
+    "k8s.pod.uid": "3f1d6c2e-8b4a-4e7f-9a21-5c6d7e8f9a0b",
+    "k8s.pod.ip": "10.0.42.17",
+    "k8s.node.name": "ip-10-0-3-4.me-central-1.compute.internal",
+    "k8s.container.name": "app",
+    "k8s.container.restart_count": "0",
+    "container.id": "ae07c4d1b2a3f4e5d6c7b8a9f0e1d2c3b4a5968778695a4b3c2d1e0f9a8b7c6d",
+    "container.image.name": "111122223333.dkr.ecr.me-central-1.amazonaws.com/svc-pay-initiation-settlement",
+    "container.image.tag": "1.4.2",
+    "host.name": "svc-pay-initiation-settlement-7d9f8b6c5d-x2x9z",
+    "host.id": "i-0a1b2c3d4e5f60718",
+    "host.arch": "amd64",
+    "os.type": "linux",
+    "os.description": "Linux 6.1.112-122.189.amzn2023.x86_64",
+    "process.pid": 1,
+    "process.executable.path": "/opt/java/openjdk/bin/java",
+    "process.command_line": "/opt/java/openjdk/bin/java -XX:MaxRAMPercentage=75 -XX:+ExitOnOutOfMemoryError -Djava.security.egd=file:/dev/urandom org.springframework.boot.loader.launch.JarLauncher",
+    "process.runtime.name": "OpenJDK Runtime Environment",
+    "process.runtime.version": "21.0.5+11-LTS",
+    "process.runtime.description": "Eclipse Adoptium OpenJDK 64-Bit Server VM 21.0.5+11-LTS",
+    "cloud.provider": "aws",
+    "cloud.platform": "aws_eks",
+    "cloud.region": "me-central-1",
+    "cloud.availability_zone": "me-central-1a",
+    "cloud.account.id": "111122223333",
+    "fintechbankx.service_id": "svc-pay-initiation-settlement",
+    "fintechbankx.part_of": "payments"
+   },
+   "scope": {
+    "name": "org.springframework.boot",
+    "version": "3.3.6",
+    "attributes": {}
+   },
+   "trace_state": "ot=th:c",
+   "events": {},
+   "links": [],
+   "status_message": "Request processing failed: java.lang.IllegalStateException: settlement window closed for batch 42"
   }
  },
  "logs": {
@@ -101,7 +184,17 @@
    },
    "resource": {
     "service.name": "svc-pay-initiation-settlement",
-    "k8s.namespace.name": "payments"
+    "k8s.namespace.name": "payments",
+    "fbx.note": "payer {iban} card {pan} mail {email} intl {phone} uae {phone} eid {national_id} auth Bearer {token} proof DPoP {token} id_token {jwt} cust {customer_id}",
+    "fbx.secrets": "basic Basic {token} form grant_type=authorization_code&code={secret}&client_secret={secret}&password={secret}&client_assertion={secret}&refresh_token={secret} cookie SESSION={cookie}; JSESSIONID={cookie} key x-api-key: {secret} status code=500 local {phone} or {phone} dial {phone} iban {iban} iban16 {iban} trace ae12f0e1d2c3b4a5968778695a4b3c2d amex {pan} hdr Set-Cookie: {cookie}"
+   },
+   "scope": {
+    "name": "com.fintechbankx.payments.audit",
+    "version": "1.4.2",
+    "attributes": {
+     "fbx.note": "payer {iban} card {pan} mail {email} intl {phone} uae {phone} eid {national_id} auth Bearer {token} proof DPoP {token} id_token {jwt} cust {customer_id}",
+     "fbx.secrets": "basic Basic {token} form grant_type=authorization_code&code={secret}&client_secret={secret}&password={secret}&client_assertion={secret}&refresh_token={secret} cookie SESSION={cookie}; JSESSIONID={cookie} key x-api-key: {secret} status code=500 local {phone} or {phone} dial {phone} iban {iban} iban16 {iban} trace ae12f0e1d2c3b4a5968778695a4b3c2d amex {pan} hdr Set-Cookie: {cookie}"
+    }
    }
   },
   "nested-map-body": {
@@ -118,7 +211,9 @@
    },
    "resource": {
     "service.name": "svc-pay-initiation-settlement",
-    "k8s.namespace.name": "payments"
+    "k8s.namespace.name": "payments",
+    "fbx.note": "payer {iban} card {pan} mail {email} intl {phone} uae {phone} eid {national_id} auth Bearer {token} proof DPoP {token} id_token {jwt} cust {customer_id}",
+    "fbx.secrets": "basic Basic {token} form grant_type=authorization_code&code={secret}&client_secret={secret}&password={secret}&client_assertion={secret}&refresh_token={secret} cookie SESSION={cookie}; JSESSIONID={cookie} key x-api-key: {secret} status code=500 local {phone} or {phone} dial {phone} iban {iban} iban16 {iban} trace ae12f0e1d2c3b4a5968778695a4b3c2d amex {pan} hdr Set-Cookie: {cookie}"
    }
   },
   "keycloak-admin-event": {
@@ -209,6 +304,87 @@
    },
    "attributes": {
     "fbx.test.case": "not-keycloak-user-event-map-body"
+   }
+  },
+  "numeric-map-body": {
+   "body": {
+    "msg": "settlement posted",
+    "card": "{pan}",
+    "eid": "{national_id}",
+    "mobile": "{phone}",
+    "card_double": "{pan}",
+    "items.0.pan": "{pan}",
+    "ts": "1791441431123456789",
+    "status": 200,
+    "amount": 100.5,
+    "settled": true
+   },
+   "attributes": {
+    "fbx.test.case": "numeric-map-body"
+   }
+  },
+  "deep-array-map-body": {
+   "body": {
+    "msg": "bulk file accepted",
+    "PmtInf.0.PmtInfId": "PMT-0042",
+    "PmtInf.0.CdtTrfTxInf.0.Amt": "100.50",
+    "PmtInf.0.CdtTrfTxInf.0.RmtInf.Strd.0.RfrdDocInf.0.LineDtls.0.Id.Nb": "INV-2026-0042",
+    "PmtInf.0.CdtTrfTxInf.0.RmtInf.Strd.0.RfrdDocInf.0.LineDtls.0.Desc": "payer {iban} mail {email}"
+   },
+   "attributes": {
+    "fbx.test.case": "deep-array-map-body"
+   }
+  },
+  "realistic-resource": {
+   "body": "2026-10-08 11:24:48 INFO started PaymentSettlementApplication in 7.4 seconds",
+   "attributes": {
+    "fbx.test.case": "realistic-resource"
+   },
+   "resource": {
+    "service.name": "svc-pay-initiation-settlement",
+    "service.namespace": "payments",
+    "service.version": "1.4.2",
+    "service.instance.id": "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b",
+    "deployment.environment.name": "prod",
+    "telemetry.sdk.name": "opentelemetry",
+    "telemetry.sdk.language": "java",
+    "telemetry.sdk.version": "1.37.0",
+    "k8s.cluster.name": "fbx-prod",
+    "k8s.namespace.name": "payments",
+    "k8s.deployment.name": "svc-pay-initiation-settlement",
+    "k8s.replicaset.name": "svc-pay-initiation-settlement-7d9f8b6c5d",
+    "k8s.pod.name": "svc-pay-initiation-settlement-7d9f8b6c5d-x2x9z",
+    "k8s.pod.uid": "3f1d6c2e-8b4a-4e7f-9a21-5c6d7e8f9a0b",
+    "k8s.pod.ip": "10.0.42.17",
+    "k8s.node.name": "ip-10-0-3-4.me-central-1.compute.internal",
+    "k8s.container.name": "app",
+    "k8s.container.restart_count": "0",
+    "container.id": "ae07c4d1b2a3f4e5d6c7b8a9f0e1d2c3b4a5968778695a4b3c2d1e0f9a8b7c6d",
+    "container.image.name": "111122223333.dkr.ecr.me-central-1.amazonaws.com/svc-pay-initiation-settlement",
+    "container.image.tag": "1.4.2",
+    "host.name": "svc-pay-initiation-settlement-7d9f8b6c5d-x2x9z",
+    "host.id": "i-0a1b2c3d4e5f60718",
+    "host.arch": "amd64",
+    "os.type": "linux",
+    "os.description": "Linux 6.1.112-122.189.amzn2023.x86_64",
+    "process.pid": 1,
+    "process.executable.path": "/opt/java/openjdk/bin/java",
+    "process.command_line": "/opt/java/openjdk/bin/java -XX:MaxRAMPercentage=75 -XX:+ExitOnOutOfMemoryError -Djava.security.egd=file:/dev/urandom org.springframework.boot.loader.launch.JarLauncher",
+    "process.runtime.name": "OpenJDK Runtime Environment",
+    "process.runtime.version": "21.0.5+11-LTS",
+    "process.runtime.description": "Eclipse Adoptium OpenJDK 64-Bit Server VM 21.0.5+11-LTS",
+    "cloud.provider": "aws",
+    "cloud.platform": "aws_eks",
+    "cloud.region": "me-central-1",
+    "cloud.availability_zone": "me-central-1a",
+    "cloud.account.id": "111122223333",
+    "fintechbankx.service_id": "svc-pay-initiation-settlement",
+    "fintechbankx.part_of": "payments"
+   },
+   "scope": {
+    "name": "",
+    "version": "",
+    "attributes": {}
    }
   }
  },

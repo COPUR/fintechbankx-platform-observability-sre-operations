@@ -12,9 +12,10 @@ are checked against expected.json:
   gateway  fixtures -> gateway privacy processors        (apps that bypass the agent)
   chain    agent output -> gateway privacy processors    (masking is idempotent)
 
-Span names, span attributes, span event attributes, log bodies, log
+Span names, span attributes, span event names and attributes, log bodies, log
 attributes, metric datapoint attributes and, where expected.json lists them,
-resource attributes are compared.
+resource attributes, instrumentation scope (name, version, attributes), span
+trace state, span status message and span links are compared.
 
 It also fails when
   - the agent and gateway define a privacy processor of the same name with
@@ -162,6 +163,16 @@ def attrs(items):
     return {kv["key"]: any_value(kv.get("value") or {}) for kv in items or []}
 
 
+def scope_of(scoped):
+    sc = scoped.get("scope") or {}
+    return {"name": sc.get("name", ""), "version": sc.get("version", ""), "attributes": attrs(sc.get("attributes"))}
+
+
+def links_of(span):
+    return [{"traceId": ln.get("traceId", ""), "spanId": ln.get("spanId", ""), "traceState": ln.get("traceState", ""),
+             "attributes": attrs(ln.get("attributes"))} for ln in span.get("links") or []]
+
+
 def collect(lines):
     spans, logs, metrics = {}, {}, {}
     for line in lines:
@@ -171,6 +182,9 @@ def collect(lines):
             for ss in rs.get("scopeSpans") or []:
                 for s in ss.get("spans") or []:
                     spans[s["spanId"]] = {"name": s["name"], "attributes": attrs(s.get("attributes")), "resource": res,
+                                          "scope": scope_of(ss), "trace_state": s.get("traceState", ""),
+                                          "status_message": (s.get("status") or {}).get("message", ""),
+                                          "links": links_of(s),
                                           "events": {e["name"]: attrs(e.get("attributes")) for e in s.get("events") or []}}
         for rl in doc.get("resourceLogs") or []:
             res = attrs((rl.get("resource") or {}).get("attributes"))
@@ -178,7 +192,7 @@ def collect(lines):
                 for r in sl.get("logRecords") or []:
                     a = attrs(r.get("attributes"))
                     logs[a.get("fbx.test.case", "?")] = {"body": any_value(r.get("body") or {}), "attributes": a,
-                                                         "resource": res}
+                                                         "resource": res, "scope": scope_of(sl)}
         for rm in doc.get("resourceMetrics") or []:
             res = attrs((rm.get("resource") or {}).get("attributes"))
             for sm in rm.get("scopeMetrics") or []:
@@ -210,7 +224,8 @@ def compare(path, kind, got, want, failures):
         for field, exp_val in exp.items():
             got_val = got[key][field]
             if field in ("attributes", "resource"):
-                checks += compare_attrs(f"[{path}] {kind} {key}", got_val, exp_val, failures)
+                where = f"[{path}] {kind} {key}" + (" resource" if field == "resource" else "")
+                checks += compare_attrs(where, got_val, exp_val, failures)
             elif field == "events":
                 for ev in sorted(set(exp_val) | set(got_val)):
                     if ev not in got_val or ev not in exp_val:
@@ -218,6 +233,14 @@ def compare(path, kind, got, want, failures):
                         failures.append(f"[{path}] {kind} {key} event {ev}: {'missing' if ev not in got_val else 'unexpected'}")
                         continue
                     checks += compare_attrs(f"[{path}] {kind} {key} event {ev}", got_val[ev], exp_val[ev], failures)
+            elif field == "scope":
+                for part in ("name", "version"):
+                    checks += 1
+                    if got_val[part] != exp_val.get(part, ""):
+                        failures.append(f"[{path}] {kind} {key} scope {part}:\n    got  {got_val[part]!r}\n"
+                                        f"    want {exp_val.get(part, '')!r}")
+                checks += compare_attrs(f"[{path}] {kind} {key} scope", got_val["attributes"],
+                                        exp_val.get("attributes") or {}, failures)
             else:
                 checks += 1
                 if got_val != exp_val:
@@ -397,8 +420,12 @@ def main():
                     help="also remove each privacy rule in turn and fail if the fixtures still pass")
     args = ap.parse_args()
 
-    agent = yaml.safe_load(open(args.agent))
-    gateway = yaml.safe_load(open(args.gateway))
+    # A config read straight from a values file can share one statement list
+    # between contexts through a YAML anchor; the JSON round trip gives every
+    # context its own copy, as the chart's rendering does, so a mutant removes
+    # a rule from one context only.
+    agent = json.loads(json.dumps(yaml.safe_load(open(args.agent))))
+    gateway = json.loads(json.dumps(yaml.safe_load(open(args.gateway))))
     failures = []
 
     for sig in SIGNALS:
