@@ -25,7 +25,9 @@ successful run nobody knows whether the append-only `product_history` is protect
 as if the check had failed. The alert clears when the CronJob is not suspended and records a successful run less
 than 45 minutes old (`status.lastSuccessfulTime`).
 
-Not covered: a CronJob that was deleted or never deployed has no series and raises nothing here.
+Not covered here: a CronJob that was deleted or never deployed has no series, so this alert cannot see it. While
+Deployment `open-products-catalog-service` exists in the namespace, that raises
+[OpenProductsHistoryGuardCheckMissing](OpenProductsHistoryGuardCheckMissing.md) after 10 minutes.
 
 ## Impact
 

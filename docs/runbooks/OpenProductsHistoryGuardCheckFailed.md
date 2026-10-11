@@ -68,7 +68,8 @@ This alert is the one to act on.
 5. Is the CronJob still scheduling? `kubectl -n open-finance get cronjob open-products-catalog-service-history-guard-check`
    (last schedule and last successful time). A suspended CronJob or a missed schedule does not raise this alert;
    it raises [OpenProductsHistoryGuardCheckNotRunning](OpenProductsHistoryGuardCheckNotRunning.md) (suspended, or no
-   successful run for more than 45 minutes).
+   successful run for more than 45 minutes). A CronJob that does not exist raises
+   [OpenProductsHistoryGuardCheckMissing](OpenProductsHistoryGuardCheckMissing.md).
 
 ## Mitigate
 

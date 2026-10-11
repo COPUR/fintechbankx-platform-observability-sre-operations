@@ -39,6 +39,9 @@ cases:
   - name: products history-guard CronJob not running (suspended) pages the Open Data squad, not the open-finance namespace squad
     labels: {alertname: OpenProductsHistoryGuardCheckNotRunning, severity: critical, squad: open-data, namespace: open-finance, service_id: svc-of-open-products-catalog, cronjob: open-products-catalog-service-history-guard-check, state: suspended}
     receivers: [open-data-pager, open-data-tickets, sre-pager, sre-tickets]
+  - name: products history-guard CronJob missing next to the products Deployment pages the Open Data squad, not the open-finance namespace squad
+    labels: {alertname: OpenProductsHistoryGuardCheckMissing, severity: critical, squad: open-data, namespace: open-finance, service_id: svc-of-open-products-catalog, deployment: open-products-catalog-service, cronjob: open-products-catalog-service-history-guard-check}
+    receivers: [open-data-pager, open-data-tickets, sre-pager, sre-tickets]
   - name: open-data squad warning is a ticket
     labels: {alertname: SomeOpenDataWarning, severity: warning, squad: open-data, namespace: open-finance}
     receivers: [open-data-tickets, sre-tickets]
@@ -90,6 +93,12 @@ inhibit_cases:
   - name: KubeJobFailed for the history-guard Job alone stays (no source alert, for example its rule not loaded)
     alerts:
       - labels: {alertname: KubeJobFailed, severity: warning, namespace: open-finance, job_name: open-products-catalog-service-history-guard-check-29123456, condition: "true", job: kube-state-metrics, instance: ksm-1}
+        inhibited: false
+  - name: a missing history-guard CronJob and a failed gate Job (the upgrade that would add it failed its check) both page
+    alerts:
+      - labels: {alertname: OpenProductsHistoryGuardCheckMissing, severity: critical, squad: open-data, namespace: open-finance, service_id: svc-of-open-products-catalog, deployment: open-products-catalog-service, cronjob: open-products-catalog-service-history-guard-check}
+        inhibited: false
+      - labels: {alertname: OpenProductsHistoryGuardCheckFailed, severity: critical, squad: open-data, namespace: open-finance, service_id: svc-of-open-products-catalog, job_name: open-products-catalog-service-history-guard-gate}
         inhibited: false
   - name: ServiceAllInstancesDown mutes the scrape and SLO burn alerts of the same service only (existing rule)
     alerts:

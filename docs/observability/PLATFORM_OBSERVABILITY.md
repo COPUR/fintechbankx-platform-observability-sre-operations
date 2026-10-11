@@ -115,7 +115,14 @@ Services may also ship their own PodMonitor/PrometheusRule; Prometheus selects t
   `OpenProductsHistoryGuardCheckNotRunning` (critical, same routing and the same release-blocker reasoning) fires
   when that CronJob is suspended (`kube_cronjob_spec_suspend == 1`), has had no successful run for more than 45
   minutes (`kube_cronjob_status_last_successful_time`, three schedules), or was created more than 45 minutes ago
-  and never succeeded; label `state` says which.
+  and never succeeded; label `state` says which. A CronJob that does not exist has no series for either rule, so
+  `OpenProductsHistoryGuardCheckMissing` (critical, same routing and reasoning) fires when Deployment
+  `open-products-catalog-service` exists in `open-finance` (`kube_deployment_created`) but the CronJob has been
+  absent there (`kube_cronjob_created`) for 10 minutes: deleted by hand, or not rendered (`externalSecret.enabled=false`).
+  Keyed on the Deployment, it stays silent where the service is not deployed; the 10 minutes cover Helm's order
+  (Deployment created first, CronJob deleted first) and the up to 300 s pre-upgrade gate on the upgrade that first
+  adds the CronJob. Without kube-state-metrics all three resolve rather than fire (the default `TargetDown` covers
+  a kube-state-metrics target that is down).
 
 - Log-based alerts run in the Loki ruler (backend pods; rules from ConfigMaps labelled `loki_rule`, local ruler
   storage, Alertmanager of kube-prometheus-stack). `KeycloakServiceAccountAdminEventOutOfScope` (critical) fires

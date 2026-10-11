@@ -10,7 +10,7 @@ Alertmanager (`alertmanager.config` in `deploy/values/kube-prometheus-stack.yaml
 | Team | Matches | `critical` | `warning` (and `critical`) |
 | --- | --- | --- | --- |
 | lending, payments, customer, risk, compliance, open-finance, platform | `squad="<team>"`, or `squad=""` and `namespace="<team>"` | `<team>-pager` (PagerDuty) | `<team>-tickets` (Slack `#fbx-<team>-alerts`) |
-| open-data (Open Data squad: products catalog) | `squad="open-data"` only; its services run in namespace `open-finance`, whose fallback stays with the open-finance squad, so its alerts set `squad` themselves (OpenProductsHistoryGuardCheckFailed, OpenProductsHistoryGuardCheckNotRunning) | `open-data-pager` | `open-data-tickets` (Slack `#fbx-open-data-alerts`) |
+| open-data (Open Data squad: products catalog) | `squad="open-data"` only; its services run in namespace `open-finance`, whose fallback stays with the open-finance squad, so its alerts set `squad` themselves (OpenProductsHistoryGuardCheckFailed, OpenProductsHistoryGuardCheckMissing, OpenProductsHistoryGuardCheckNotRunning) | `open-data-pager` | `open-data-tickets` (Slack `#fbx-open-data-alerts`) |
 | security (stand-in) | `team="security"` (KeycloakServiceAccountAdminEventOutOfScope, critical except `change=representation`, warning for now; the customer squad route matches too) | `platform-pager` | `platform-tickets` |
 | SRE backstop | every alert, after the routes above | `sre-pager` | `sre-tickets` |
 
@@ -51,6 +51,7 @@ on an inline endpoint.
 - [MskOfflinePartitions](MskOfflinePartitions.md)
 - [MskUnderReplicatedPartitions](MskUnderReplicatedPartitions.md)
 - [OpenProductsHistoryGuardCheckFailed](OpenProductsHistoryGuardCheckFailed.md)
+- [OpenProductsHistoryGuardCheckMissing](OpenProductsHistoryGuardCheckMissing.md)
 - [OpenProductsHistoryGuardCheckNotRunning](OpenProductsHistoryGuardCheckNotRunning.md)
 - [OtelCollectorExportFailing](OtelCollectorExportFailing.md)
 - [OtelCollectorRefusingData](OtelCollectorRefusingData.md)
