@@ -21,10 +21,13 @@ existed there for 10 minutes. kube-state-metrics reports `kube_deployment_create
 | The Deployment does not come from a chart version with the history-guard check (an older chart, or applied without Helm) | no CronJob and no `open-products-catalog-service-history-guard-gate` hook in the manifest, or no release |
 | The first upgrade that adds the CronJob failed at its pre-upgrade gate, so nothing was applied | `OpenProductsHistoryGuardCheckFailed` fires for `job_name=open-products-catalog-service-history-guard-gate` |
 
-The 10 minutes (`for: 10m`) cover a normal release: Helm creates a Deployment before a CronJob and deletes the
-CronJob first on uninstall (seconds apart), and the first upgrade that adds the CronJob creates it only after the
-pre-upgrade gate Job, which can run for up to 300 s; then the kube-state-metrics watch and the 30 s scrape and
-evaluation intervals.
+The 10 minutes (`for: 10m`) cover a normal release: Helm creates a Deployment before a CronJob on install and
+deletes the CronJob first on uninstall (seconds apart), then the kube-state-metrics watch and the 30 s scrape and
+evaluation intervals. The pre-upgrade gate Job (up to 300 s) needs no allowance: `helm install` runs no pre-upgrade
+hook, and before the upgrade that first adds the CronJob the Deployment of the older chart already runs without it
+(the older-chart cause above), so the alert is already firing during that upgrade and clears once the gate passes
+and the CronJob is created. If the gate fails, the CronJob is not created and the alert keeps firing (last cause
+above).
 
 The rule sets `squad=open-data` and `service_id=svc-of-open-products-catalog` itself (kube-state-metrics series carry
 no squad, and the `open-finance` namespace fallback would reach the open-finance squad).

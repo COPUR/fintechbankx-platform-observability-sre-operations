@@ -120,8 +120,10 @@ Services may also ship their own PodMonitor/PrometheusRule; Prometheus selects t
   `open-products-catalog-service` exists in `open-finance` (`kube_deployment_created`) but the CronJob has been
   absent there (`kube_cronjob_created`) for 10 minutes: deleted by hand, or not rendered (`externalSecret.enabled=false`).
   Keyed on the Deployment, it stays silent where the service is not deployed; the 10 minutes cover Helm's order
-  (Deployment created first, CronJob deleted first) and the up to 300 s pre-upgrade gate on the upgrade that first
-  adds the CronJob. Without kube-state-metrics all three resolve rather than fire (the default `TargetDown` covers
+  (Deployment created first, CronJob deleted first, seconds apart) and kube-state-metrics, scrape and evaluation lag.
+  The up to 300 s pre-upgrade gate needs no allowance: `helm install` runs no pre-upgrade hook, and before the
+  upgrade that first adds the CronJob the Deployment of the older chart already runs without it, so the alert is
+  already firing and clears once the gate passes and the CronJob exists. Without kube-state-metrics all three resolve rather than fire (the default `TargetDown` covers
   a kube-state-metrics target that is down).
 
 - Log-based alerts run in the Loki ruler (backend pods; rules from ConfigMaps labelled `loki_rule`, local ruler

@@ -121,11 +121,13 @@ groups:
       # the platform contract for svc-of-* services).
       # for: 10m covers the legitimate gaps: helm creates a Deployment before a
       # CronJob and deletes the CronJob first (helm v3.16 releaseutil
-      # InstallOrder, UninstallOrder; seconds apart), the first upgrade that adds
-      # the CronJob creates it only after the pre-upgrade gate Job (up to its
-      # activeDeadlineSeconds 300), then the kube-state-metrics watch and the 30 s
-      # scrape and evaluation intervals. Ten minutes is twice the gate deadline
-      # and shorter than one 15-minute schedule.
+      # InstallOrder, UninstallOrder; seconds apart), then the kube-state-metrics
+      # watch and the 30 s scrape and evaluation intervals. Ten minutes is shorter
+      # than one 15-minute schedule. The pre-upgrade gate Job (activeDeadlineSeconds
+      # 300) adds no gap: helm install runs no pre-upgrade hook, and on the first
+      # upgrade that adds the CronJob the Deployment of the older chart has run
+      # without it, so the alert is already firing and clears once the gate passes
+      # and the CronJob is created.
       # Without kube-state-metrics every kube_* series ends and this rule, like
       # the two above, resolves instead of firing (no inhibit rule needed); the
       # default TargetDown raises a kube-state-metrics target that is down. Same
