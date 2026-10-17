@@ -408,6 +408,28 @@ alertmanager:
               matchers: ['severity =~ "critical|warning"']
               repeat_interval: 12h
         - receiver: "null"
+          matchers: ['squad = "corebanking"']
+          continue: true
+          routes:
+            - receiver: corebanking-pager
+              matchers: ['severity = "critical"']
+              repeat_interval: 30m
+              continue: true
+            - receiver: corebanking-tickets
+              matchers: ['severity =~ "critical|warning"']
+              repeat_interval: 12h
+        - receiver: "null"
+          matchers: ['squad = ""', 'namespace = "corebanking"']
+          continue: true
+          routes:
+            - receiver: corebanking-pager
+              matchers: ['severity = "critical"']
+              repeat_interval: 30m
+              continue: true
+            - receiver: corebanking-tickets
+              matchers: ['severity =~ "critical|warning"']
+              repeat_interval: 12h
+        - receiver: "null"
           matchers: ['squad = "platform"']
           continue: true
           routes:
@@ -555,6 +577,18 @@ alertmanager:
         slack_configs:
           - api_url_file: /etc/alertmanager/secrets/alertmanager-receivers/open-data-slack-webhook-url
             channel: "#fbx-open-data-alerts"
+            send_resolved: true
+            title: *slack-title
+            text: *slack-text
+      - name: corebanking-pager
+        pagerduty_configs:
+          - routing_key_file: /etc/alertmanager/secrets/alertmanager-receivers/corebanking-pagerduty-routing-key
+            severity: critical
+            send_resolved: true
+      - name: corebanking-tickets
+        slack_configs:
+          - api_url_file: /etc/alertmanager/secrets/alertmanager-receivers/corebanking-slack-webhook-url
+            channel: "#fbx-corebanking-alerts"
             send_resolved: true
             title: *slack-title
             text: *slack-text

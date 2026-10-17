@@ -27,6 +27,7 @@ resources:
   - prometheus-rules/fbx-slo-svc-cus-profile-kyc.yaml
   - prometheus-rules/fbx-slo-svc-rsk-decisioning.yaml
   - prometheus-rules/fbx-slo-svc-cmp-evidence.yaml
+  - prometheus-rules/fbx-slo-svc-acc-accounts-ledger.yaml
   - yace/yace.yaml
 generatorOptions:
   disableNameSuffixHash: true

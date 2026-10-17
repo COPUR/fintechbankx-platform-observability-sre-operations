@@ -60,9 +60,10 @@ Services may also ship their own PodMonitor/PrometheusRule; Prometheus selects t
 
 ## SLOs and alerts
 
-- SLO specs: [`slo/`](../../slo) (Sloth `prometheus/v1`). Each of the five deployable services has
+- SLO specs: [`slo/`](../../slo) (Sloth `prometheus/v1`). Each of the six deployable services has
   `requests-availability` (99.9 %, non-5xx, actuator excluded) and `requests-latency` (99 % under an existing
-  Micrometer bucket: 0.536870911 s for lending, payments, customer; 1.073741824 s for risk and compliance).
+  Micrometer bucket: 0.536870911 s for lending, payments, customer and the corebanking accounts ledger
+  (`svc-acc-accounts-ledger`, namespace `corebanking`); 1.073741824 s for risk and compliance).
 - Generated rules: `prometheus/rules/generated/` via `scripts/rules/generate.sh` (Sloth v0.11.0): multi-window
   multi-burn-rate, page = 14.4x (1h and 5m) or 6x (6h and 30m), ticket = 3x (1d and 2h) or 1x (3d and 6h).
 - Hand-written rules: [`prometheus/rules/`](../../prometheus/rules): RED recording rules per `service_id`,
@@ -86,7 +87,7 @@ Services may also ship their own PodMonitor/PrometheusRule; Prometheus selects t
   re-raise old counts), and carry `squad` = the service's own `squad` metric tag, or its namespace when a series has none
   (the scrape config never sets `squad`; `scripts/validate/scrape_labels_check.py` enforces it). Alertmanager routes on `squad` (or on the namespace when an alert
   has no `squad`) to per-squad receivers for lending, payments, customer, risk, compliance, open-finance,
-  open-data (label only: its services share namespace `open-finance`) and platform, paging on `critical` and ticketing `critical|warning` inside each; `team="security"` (the Keycloak
+  open-data (label only: its services share namespace `open-finance`), corebanking and platform, paging on `critical` and ticketing `critical|warning` inside each; `team="security"` (the Keycloak
   admin-event alert) goes to the platform squad's receivers as a stand-in until a security on-call receiver is
   named, with the customer squad copied. The SRE pager and ticket receivers stay a backstop for
   every alert. Receiver endpoints are operator-filled secrets (see the runbooks README);
@@ -185,7 +186,7 @@ Buckets `fintechbankx-<env>-obs-traces`, `fintechbankx-<env>-obs-logs-chunks`, `
 Secrets Manager entries (synced by ExternalSecrets): `<env>/observability/grafana-admin`,
 `<env>/observability-grafana/oidc-client` (property `client_secret`), `<env>/observability/alertmanager-receivers`
 (`slack-webhook-url`, `pagerduty-routing-key`, `deadman-webhook-url`, and per team `<team>-pagerduty-routing-key`,
-`<team>-slack-webhook-url` for lending, payments, customer, risk, compliance, open-finance, open-data, platform), `<env>/observability/grafana-db`
+`<team>-slack-webhook-url` for lending, payments, customer, risk, compliance, open-finance, open-data, corebanking, platform), `<env>/observability/grafana-db`
 (staging, prod; `GF_DATABASE_*`).
 
 ## Telemetry redaction (Proposed)

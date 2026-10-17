@@ -45,6 +45,24 @@ cases:
   - name: open-data squad warning is a ticket
     labels: {alertname: SomeOpenDataWarning, severity: warning, squad: open-data, namespace: open-finance}
     receivers: [open-data-tickets, sre-tickets]
+  - name: critical corebanking alert pages the corebanking squad and the SRE backstop
+    labels: {alertname: OutboxRelayStalled, severity: critical, squad: corebanking, namespace: corebanking, service_id: svc-acc-accounts-ledger}
+    receivers: [corebanking-pager, corebanking-tickets, sre-pager, sre-tickets]
+  - name: warning corebanking alert is a corebanking ticket, no pager
+    labels: {alertname: OutboxEventsParked, severity: warning, squad: corebanking, namespace: corebanking, service_id: svc-acc-accounts-ledger}
+    receivers: [corebanking-tickets, sre-tickets]
+  - name: ledger SLO burn page (Sloth alerts carry no squad) reaches corebanking through the namespace
+    labels: {alertname: SLOAvailabilityBudgetBurn, severity: critical, namespace: corebanking, owner: corebanking-squad, service_id: svc-acc-accounts-ledger, sloth_slo: requests-availability}
+    receivers: [corebanking-pager, corebanking-tickets, sre-pager, sre-tickets]
+  - name: ledger SLO burn ticket without a squad is a corebanking ticket
+    labels: {alertname: SLOLatencyBudgetBurn, severity: warning, namespace: corebanking, owner: corebanking-squad, service_id: svc-acc-accounts-ledger, sloth_slo: requests-latency}
+    receivers: [corebanking-tickets, sre-tickets]
+  - name: corebanking squad tag wins over another squad's namespace
+    labels: {alertname: OutboxRelayStalled, severity: critical, squad: corebanking, namespace: lending}
+    receivers: [corebanking-pager, corebanking-tickets, sre-pager, sre-tickets]
+  - name: another squad's tag in namespace corebanking does not reach corebanking
+    labels: {alertname: OutboxRelayStalled, severity: critical, squad: payments, namespace: corebanking}
+    receivers: [payments-pager, payments-tickets, sre-pager, sre-tickets]
   - name: platform squad
     labels: {alertname: KafkaUnderReplicatedPartitions, severity: critical, squad: platform}
     receivers: [platform-pager, platform-tickets, sre-pager, sre-tickets]
