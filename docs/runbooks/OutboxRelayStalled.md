@@ -12,12 +12,13 @@ looks at age, not backlog size, so a relay that keeps publishing during a traffi
 Label `squad` is the service's own `squad` metric tag, or its namespace (lending, payments, customer, risk,
 compliance, open-finance, corebanking, platform) when the series has none.
 
-**Accounts ledger (`svc-acc-accounts-ledger`, squad corebanking): relay off by default.** The ledger always
-exports the outbox gauges, but its relay runs only with `OUTBOX_RELAY_ENABLED: "true"` in its Helm values (chart
-default `"false"`). Deployed without it, every account event it writes stays pending and this alert pages the
-corebanking squad about 20 minutes after the first write. Before deploying the ledger, enable its relay in that
-environment's values, or silence this alert for `service_id="svc-acc-accounts-ledger"` until it is enabled. A
-restart does not help.
+**Accounts ledger (`svc-acc-accounts-ledger`, squad corebanking): relay off by default.** The ledger runs its
+relay only with `OUTBOX_RELAY_ENABLED: "true"` in its Helm values (chart default `"false"`), and it registers its
+outbox gauges only while the relay is on (`accounts.outbox.relay.enabled=true`, ledger change dee26b0). Deployed
+without it, the ledger exports no outbox series, so neither this alert nor OutboxParkedSignalMissing fires for it:
+every account event it writes stays unpublished and nothing pages. Enable its relay in each environment's values
+before deploying the ledger; from then on a stalled relay pages the corebanking squad like any other. A restart does
+not help.
 
 **A parked row also keeps this alert firing.** In the loan (`svc-ln-loan-lifecycle`), payment initiation
 (`svc-pay-initiation-settlement`), bulk (`svc-pay-bulk-orchestration`) and accounts ledger

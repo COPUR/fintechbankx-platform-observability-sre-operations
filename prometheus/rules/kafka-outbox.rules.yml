@@ -3,9 +3,9 @@
 # Outbox metrics of the services with a relay (loan, payment initiation,
 # request-to-pay, mandates, bulk, customer, risk, compliance, consent, payee,
 # accounts ledger; retail, corporate and metadata only consume). The accounts
-# ledger exports its gauges always, but runs its relay only with Helm
-# OUTBOX_RELAY_ENABLED "true" (default "false"): without it OutboxRelayStalled
-# pages the corebanking squad (runbook OutboxRelayStalled.md).
+# ledger runs its relay, and registers its outbox gauges, only with Helm
+# OUTBOX_RELAY_ENABLED "true" (default "false"): without it the ledger exports
+# no outbox series and no rule here fires for it (runbook OutboxRelayStalled.md).
 #   outbox_oldest_pending_age_seconds  gauge, age of the oldest unpublished event (all eleven)
 #   outbox_send_failures_total         counter, tag exception = simple class name (all eleven)
 #   outbox_parked_events_total         counter, tag exception = simple class name,
