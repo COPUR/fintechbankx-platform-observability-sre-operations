@@ -274,9 +274,10 @@ Resource attributes: in traces and logs, `context: resource` deletes
 `(?i)^(enduser\..+|customer[._]?id|account[._]?(id|number)|iban|email|phone(_?number)?|mobile)$`, and the values of
 the remaining resource attributes then get the catch-all patterns. The resource, instrumentation-scope and span
 event attribute contexts run one statement list, shared through the YAML anchor `&attribute_value_masks` in the
-values files (the rendered config has three copies). The test sends a resource carrying the attributes the
-platform's SDKs and collectors set, with realistic values (`service.name`, `service.namespace`, `service.version`,
-`service.instance.id`, `telemetry.sdk.*`, `k8s.*` names, uids and the pod IP, `container.id` and image,
+values files (one anchor, four aliases); the rendered config has five copies of it: span event attributes, resource
+and scope in `trace_statements`, resource and scope in `log_statements`. The test sends a resource carrying the
+attributes the platform's SDKs and collectors set, with realistic values (`service.name`, `service.namespace`,
+`service.version`, `service.instance.id`, `telemetry.sdk.*`, `k8s.*` names, uids and the pod IP, `container.id` and image,
 `host.name`, `host.id`, `os.*`, `process.*` with a full JVM command line, `cloud.*`, `fintechbankx.*`), on a span
 and on a log record, and asserts that every value comes out unchanged. One real shape would be over-redacted: a
 12-digit AWS account id starting `9715` (in `cloud.account.id`, or in an ECR image name) matches the bare `971`
@@ -311,7 +312,8 @@ bodies, only as path segments (`/<uuid>`), never in `key=value` pairs or JSON fi
 Writing rules: the chart passes `config` through `tpl`, so never use double braces in a statement, and write regex
 capture groups as `$${1}` (the collector reads `${...}` as an environment variable and refuses to start). The
 statement list anchored as `&attribute_value_masks` (span event attributes) is also the resource and scope list:
-a change there applies to all three.
+a change there applies to all five contexts (span event, resource and scope in traces; resource and scope in
+logs).
 
 **Test.** [`scripts/validate/otel_privacy_test.py`](../../scripts/validate/otel_privacy_test.py) runs as part of
 `scripts/validate/validate-all.sh charts` for every environment (CI job `obs/manifests`). It takes the agent and
