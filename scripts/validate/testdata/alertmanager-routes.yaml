@@ -126,3 +126,13 @@ inhibit_cases:
         inhibited: true
       - labels: {alertname: SLOAvailabilityBudgetBurn, severity: critical, namespace: payments, service_id: svc-pay-initiation-settlement}
         inhibited: false
+  - name: ServiceAllInstancesDown of the accounts ledger mutes both ledger SLO burns, not another service's
+    alerts:
+      - labels: {alertname: ServiceAllInstancesDown, severity: critical, namespace: corebanking, service_id: svc-acc-accounts-ledger}
+        inhibited: false
+      - labels: {alertname: SLOAvailabilityBudgetBurn, severity: critical, namespace: corebanking, owner: corebanking-squad, service_id: svc-acc-accounts-ledger, sloth_slo: requests-availability}
+        inhibited: true
+      - labels: {alertname: SLOLatencyBudgetBurn, severity: critical, namespace: corebanking, owner: corebanking-squad, service_id: svc-acc-accounts-ledger, sloth_slo: requests-latency}
+        inhibited: true
+      - labels: {alertname: SLOLatencyBudgetBurn, severity: critical, namespace: lending, service_id: svc-ln-loan-lifecycle, sloth_slo: requests-latency}
+        inhibited: false
