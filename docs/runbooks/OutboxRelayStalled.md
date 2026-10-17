@@ -7,10 +7,17 @@ Severity: critical (pages the owning squad). Source rule: see
 
 `outbox_oldest_pending_age_seconds` of a service (label `service_id`) has been above 900 s for 5 minutes: the
 oldest unpublished outbox event is not being sent. One threshold for every relay (loan, payment initiation,
-request-to-pay, mandates, bulk, customer, risk, compliance, consent, payee). The alert
+request-to-pay, mandates, bulk, customer, risk, compliance, consent, payee, accounts ledger). The alert
 looks at age, not backlog size, so a relay that keeps publishing during a traffic ramp does not trigger it.
 Label `squad` is the service's own `squad` metric tag, or its namespace (lending, payments, customer, risk,
-compliance, open-finance, platform) when the series has none.
+compliance, open-finance, corebanking, platform) when the series has none.
+
+**Accounts ledger (`svc-acc-accounts-ledger`, squad corebanking): relay off by default.** The ledger always
+exports the outbox gauges, but its relay runs only with `OUTBOX_RELAY_ENABLED: "true"` in its Helm values (chart
+default `"false"`). Deployed without it, every account event it writes stays pending and this alert pages the
+corebanking squad about 20 minutes after the first write. Before deploying the ledger, enable its relay in that
+environment's values, or silence this alert for `service_id="svc-acc-accounts-ledger"` until it is enabled. A
+restart does not help.
 
 **A parked row also keeps this alert firing.** In the loan (`svc-ln-loan-lifecycle`), payment initiation
 (`svc-pay-initiation-settlement`) and bulk (`svc-pay-bulk-orchestration`) relays, a parked row (payload error or

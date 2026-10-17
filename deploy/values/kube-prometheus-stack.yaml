@@ -407,6 +407,10 @@ alertmanager:
             - receiver: open-data-tickets
               matchers: ['severity =~ "critical|warning"']
               repeat_interval: 12h
+        # Core banking squad (accounts ledger, namespace corebanking). The ledger
+        # exports its outbox gauges always but runs its relay only with Helm
+        # OUTBOX_RELAY_ENABLED "true" (default "false"): enable it before the ledger
+        # is deployed, or OutboxRelayStalled pages corebanking-pager (runbook).
         - receiver: "null"
           matchers: ['squad = "corebanking"']
           continue: true

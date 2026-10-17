@@ -1,15 +1,18 @@
 # Event publication health: transactional outbox age, send failures and parked
 # events, pending backlog, Kafka client lag.
 # Outbox metrics of the services with a relay (loan, payment initiation,
-# request-to-pay, mandates, bulk, customer, risk, compliance, consent, payee;
-# retail, corporate and metadata only consume):
-#   outbox_oldest_pending_age_seconds  gauge, age of the oldest unpublished event (all ten)
-#   outbox_send_failures_total         counter, tag exception = simple class name (all ten)
+# request-to-pay, mandates, bulk, customer, risk, compliance, consent, payee,
+# accounts ledger; retail, corporate and metadata only consume). The accounts
+# ledger exports its gauges always, but runs its relay only with Helm
+# OUTBOX_RELAY_ENABLED "true" (default "false"): without it OutboxRelayStalled
+# pages the corebanking squad (runbook OutboxRelayStalled.md).
+#   outbox_oldest_pending_age_seconds  gauge, age of the oldest unpublished event (all eleven)
+#   outbox_send_failures_total         counter, tag exception = simple class name (all eleven)
 #   outbox_parked_events_total         counter, tag exception = simple class name,
 #                                      or OperatorPark when an operator parked the
 #                                      event; events taken out of the send loop
 #                                      (never published without the squad).
-#                                      All ten relays (bulk, consent and payee added it
+#                                      All eleven relays (bulk, consent and payee added it
 #                                      after the others; consent adds a `service` label,
 #                                      dropped by the rule's sum by).
 #   outbox_parked_rows                 gauge, rows currently parked in the outbox
@@ -33,10 +36,10 @@
 # that hour (not an instant offset) keeps a missed scrape or a staleness marker
 # from making an old counter look new.
 # Pending-count gauges (loan_outbox_pending, payment_outbox_pending,
-# customer_outbox_pending, proposed outbox_pending_events) feed the backlog
-# warning only: a count alone cannot tell a ramp from a stuck relay. That
-# warning is suppressed while the same service's relay is stalled, so a stall
-# raises one alert, not two.
+# customer_outbox_pending, outbox_pending_events: accounts ledger, proposed
+# elsewhere) feed the backlog warning only: a count alone cannot tell a ramp
+# from a stuck relay. That warning is suppressed while the same service's relay
+# is stalled, so a stall raises one alert, not two.
 groups:
   - name: fintechbankx-outbox
     rules:

@@ -3,6 +3,11 @@
 # Latency threshold 0.536870911s is an existing Micrometer default histogram bucket
 # (about 500ms); switch to an exact SLO bucket once the service publishes
 # management.metrics.distribution.slo.http.server.requests.
+# Nothing alerts when that bucket disappears: a ledger change to the
+# http.server.requests histogram (distribution.slo, minimum- or
+# maximum-expected-value) can drop le="0.536870911", the latency error_query is
+# then an empty vector and SLOLatencyBudgetBurn never fires. Change this
+# threshold (and regenerate) in the same release as such a ledger change.
 version: "prometheus/v1"
 service: "svc-acc-accounts-ledger"
 labels:

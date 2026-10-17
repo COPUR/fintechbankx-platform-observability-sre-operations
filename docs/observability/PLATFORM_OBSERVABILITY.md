@@ -51,7 +51,7 @@ or a DestinationRule.
 | Pod label `fintechbankx.io/service-id: svc-<ctx>-<cap>` | service Helm chart (`podLabels`) |
 | Annotations `prometheus.io/scrape: "true"`, `prometheus.io/port: "8081"`, `prometheus.io/path: /actuator/prometheus` | service Helm chart (deployment template) |
 | Micrometer `management.metrics.distribution.percentiles-histogram.http.server.requests: true` | service `application.yml` |
-| OTLP to `otel-collector.observability.svc.cluster.local:4317` with `service.name=<service id>` and `k8s.pod.uid` / `k8s.pod.ip` in `OTEL_RESOURCE_ATTRIBUTES` (downward API) | service chart / runtime (**not yet done by the five services**, see hand-offs) |
+| OTLP to `otel-collector.observability.svc.cluster.local:4317` with `service.name=<service id>` and `k8s.pod.uid` / `k8s.pod.ip` in `OTEL_RESOURCE_ATTRIBUTES` (downward API) | service chart / runtime (**not yet done by the six services with an SLO spec**, the accounts ledger included, see hand-offs) |
 | An SLO file `slo/<service id>.yaml` | this repo, one PR per service |
 
 The PodMonitor [`fintechbankx-services`](../../deploy/kustomize/base/monitors/podmonitor-fintechbankx-services.yaml)
@@ -60,7 +60,7 @@ Services may also ship their own PodMonitor/PrometheusRule; Prometheus selects t
 
 ## SLOs and alerts
 
-- SLO specs: [`slo/`](../../slo) (Sloth `prometheus/v1`). Each of the six deployable services has
+- SLO specs: [`slo/`](../../slo) (Sloth `prometheus/v1`). Each of the six services with an SLO spec has
   `requests-availability` (99.9 %, non-5xx, actuator excluded) and `requests-latency` (99 % under an existing
   Micrometer bucket: 0.536870911 s for lending, payments, customer and the corebanking accounts ledger
   (`svc-acc-accounts-ledger`, namespace `corebanking`); 1.073741824 s for risk and compliance).
