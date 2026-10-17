@@ -20,9 +20,10 @@ environment's values, or silence this alert for `service_id="svc-acc-accounts-le
 restart does not help.
 
 **A parked row also keeps this alert firing.** In the loan (`svc-ln-loan-lifecycle`), payment initiation
-(`svc-pay-initiation-settlement`) and bulk (`svc-pay-bulk-orchestration`) relays, a parked row (payload error or
-operator park) holds back the later rows of its aggregate (loan, payment, bulk file) until it is replayed, so the
-aggregate's events stay in order. The held-back rows stay pending and count in
+(`svc-pay-initiation-settlement`), bulk (`svc-pay-bulk-orchestration`) and accounts ledger
+(`svc-acc-accounts-ledger`) relays, a parked row (payload error or operator park) holds back the later rows of its
+aggregate (loan, payment, bulk file, account) until it is replayed, so the aggregate's events stay in order (the
+ledger cites ADR-019 and ADR-021 decision 4). The held-back rows stay pending and count in
 `outbox_oldest_pending_age_seconds`, so this alert fires, and keeps firing, for the rows the parked one holds back,
 even while the relay publishes every other aggregate. The parked row itself does not count in the age;
 OutboxEventsParked reports it.
@@ -39,16 +40,16 @@ Events are not published; other contexts act on stale state (for example a disbu
 2. `sum by (exception) (increase(outbox_send_failures_total{service_id="<service_id>"}[10m]))`: sends failing
    (see OutboxSendFailures) or not attempted at all? `outbox_parked_events_total`: did the relay give up on
    events (see OutboxEventsParked)?
-   Loan, payment initiation and bulk: `max by (service_id) (outbox_parked_rows{service_id="<service_id>"})` above 0
-   with no recent increase of `outbox_send_failures_total` means parked rows hold back the oldest pending event.
+   Loan, payment initiation, bulk and accounts ledger: `max by (service_id) (outbox_parked_rows{service_id="<service_id>"})`
+   above 0 with no recent increase of `outbox_send_failures_total` means parked rows hold back the oldest pending event.
 3. Check that exactly one replica holds the relay advisory lock (logs) and that it is not stuck on a poison event (same event id retried).
 
 ## Mitigate
 
 - Restart the replica holding the lock (`kubectl delete pod`) to release the advisory lock.
-- Held back behind a parked row (loan, payment initiation, bulk): a restart does not help. The owning squad
-  replays the parked row or discards it with the service's outbox procedure (OutboxEventsParked); the alert
-  clears once the held-back rows are published.
+- Held back behind a parked row (loan, payment initiation, bulk, accounts ledger): a restart does not help. The
+  owning squad replays the parked row or discards it with the service's outbox procedure (OutboxEventsParked); the
+  alert clears once the held-back rows are published.
 - Poison event: follow the service's DLQ/outbox runbook; do not delete outbox rows without the owning squad.
 
 ## Escalate

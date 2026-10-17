@@ -32,9 +32,10 @@ Three metrics:
 A parked event is never published on its own. Every consumer of that event type (projections, sagas,
 open-finance views) misses it until the squad replays or discards it.
 
-- Loan (`svc-ln-loan-lifecycle`), payment initiation (`svc-pay-initiation-settlement`) and bulk
-  (`svc-pay-bulk-orchestration`): the parked row holds back the later rows of its aggregate (loan, payment, bulk
-  file) until it is replayed, so that aggregate's events stay in order; other aggregates keep publishing. The
+- Loan (`svc-ln-loan-lifecycle`), payment initiation (`svc-pay-initiation-settlement`), bulk
+  (`svc-pay-bulk-orchestration`) and accounts ledger (`svc-acc-accounts-ledger`): the parked row holds back the
+  later rows of its aggregate (loan, payment, bulk file, account) until it is replayed, so that aggregate's events
+  stay in order (the ledger cites ADR-019 and ADR-021 decision 4); other aggregates keep publishing. The
   held-back rows stay pending, so once the oldest of them is older than 900 s, OutboxRelayStalled fires too and
   keeps firing for the rows the parked one holds back. Work both alerts as one incident: the replay clears both;
   a discard clears OutboxRelayStalled only once it releases the held-back rows (the service's outbox runbook).
