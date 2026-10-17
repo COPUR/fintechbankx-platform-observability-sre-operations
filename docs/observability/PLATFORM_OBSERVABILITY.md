@@ -211,7 +211,7 @@ Both files carry identical copies; the redaction test fails if they drift.
    `exception.stacktrace`), string log bodies, every value of map log bodies (flattened first, numbers of 12 or more
    digits turned into strings), every log attribute and, in traces and logs, every resource attribute value left
    after the key deletion below and every instrumentation-scope attribute value (`context: scope`; the scope name
-   and version are not touched):
+   and version are not touched; UUIDs in resource and scope values are kept whole, see Resource attributes below):
 
 | Value | Pattern (OTTL regex) | Replaced by |
 |---|---|---|
@@ -272,14 +272,25 @@ that no pattern masks (a 19-digit nanosecond timestamp) stays a string, digit fo
 
 Resource attributes: in traces and logs, `context: resource` deletes
 `(?i)^(enduser\..+|customer[._]?id|account[._]?(id|number)|iban|email|phone(_?number)?|mobile)$`, and the values of
-the remaining resource attributes then get the catch-all patterns. The resource, instrumentation-scope and span
-event attribute contexts run one statement list, shared through the YAML anchor `&attribute_value_masks` in the
-values files (one anchor, four aliases); the rendered config has five copies of it: span event attributes, resource
-and scope in `trace_statements`, resource and scope in `log_statements`. The test sends a resource carrying the
-attributes the platform's SDKs and collectors set, with realistic values (`service.name`, `service.namespace`,
-`service.version`, `service.instance.id`, `telemetry.sdk.*`, `k8s.*` names, uids and the pod IP, `container.id` and image,
-`host.name`, `host.id`, `os.*`, `process.*` with a full JVM command line, `cloud.*`, `fintechbankx.*`), on a span
-and on a log record, and asserts that every value comes out unchanged. One real shape would be over-redacted: a
+the remaining resource attributes then get the catch-all patterns, between two UUID statements. Resource values carry
+UUIDs: the filelog receiver's container parser sets `k8s.pod.uid` on every pod log record from the log path,
+`k8sattributes` adds it wherever it identifies the pod, and an SDK that sets `service.instance.id` uses a random
+UUID. The card pattern reads the first three groups of a UUID as a card number when they are all digits and the first
+starts with 3 to 6 (`66401168-2036-4418-...` became `{pan}-b855-...` on every record of that pod; about one random v4
+UUID in 2,700), and the `971` mobile pattern reads an all-digit last group, or all-digit first two groups, that
+start `9715`. So the resource and scope list first rewrites every UUID (`\b<8>-<4>-<4>-<4>-<12>\b` hex digits, any case)
+with `_u_` between its groups, which no pattern can match inside, runs the catch-all patterns and then puts the
+hyphens back: resource and scope values keep every UUID whole, and a card number next to a UUID is still masked. The
+resource and scope contexts in traces and logs run one statement list, shared through the YAML anchor
+`&resource_scope_value_masks` in the values files (one anchor on the trace resource, three aliases); the rendered
+config has four copies of it. The span event attribute context has its own copy of the catch-all patterns, without
+the UUID statements. The test sends a resource carrying the attributes the platform's SDKs and collectors set, with
+realistic values (`service.name`, `service.namespace`, `service.version`, `service.instance.id`, `telemetry.sdk.*`,
+`k8s.*` names, uids and the pod IP, `container.id` and image, `host.name`, `host.id`, `os.*`, `process.*` with a full
+JVM command line, `cloud.*`, `fintechbankx.*`), on a span and on a log record, and asserts that every value comes out
+unchanged; its pod uid has the card shape and its instance id a `9715` last group. The probe scopes carry UUIDs of
+both shapes, in upper and lower case, next to a card number that must be masked. One real shape would be
+over-redacted: a
 12-digit AWS account id starting `9715` (in `cloud.account.id`, or in an ECR image name) matches the bare `971`
 mobile pattern and becomes `{phone}`. Neither attribute is set in the platform (Spring Boot 3.3 builds the resource
 from `service.name`, the SDK's `telemetry.sdk.*` and `management.opentelemetry.resource-attributes`, which no
@@ -307,13 +318,14 @@ off (no service enables it). A service that needs links must change this rule fi
 `http.route` is never rewritten: it is already a template and is what dashboards and span metrics group by. The
 catch-all patterns cannot match a route template, and the test asserts it is unchanged. Correlation ids such as
 `x-fapi-interaction-id` stay readable: UUIDs are masked only in span names, URL attributes and, in string log
-bodies, only as path segments (`/<uuid>`), never in `key=value` pairs or JSON fields such as `x_request_id`.
+bodies, only as path segments (`/<uuid>`), never in `key=value` pairs or JSON fields such as `x_request_id`. Outside
+resource and scope values the catch-all patterns still over-redact the UUID shapes above (see Pattern limits).
 
 Writing rules: the chart passes `config` through `tpl`, so never use double braces in a statement, and write regex
 capture groups as `$${1}` (the collector reads `${...}` as an environment variable and refuses to start). The
-statement list anchored as `&attribute_value_masks` (span event attributes) is also the resource and scope list:
-a change there applies to all five contexts (span event, resource and scope in traces; resource and scope in
-logs).
+statement list anchored as `&resource_scope_value_masks` (trace resource) is also the trace scope, log resource
+and log scope list: a change there applies to all four. A change to the catch-all patterns goes into every list
+that carries them, that one included, between its two UUID statements.
 
 **Test.** [`scripts/validate/otel_privacy_test.py`](../../scripts/validate/otel_privacy_test.py) runs as part of
 `scripts/validate/validate-all.sh charts` for every environment (CI job `obs/manifests`). It takes the agent and
@@ -332,7 +344,7 @@ agent, gateway direct, and agent output re-sent through the gateway (masking mus
 when a key that `attributes/privacy` deletes (explicit, or spelled out by a delete pattern) has no span and log
 fixture attribute, and, with `--mutants`, when removing any single rule (one action or one OTTL statement) still
 yields the expected output: every rule must be needed by a fixture. Adding a rule means adding a fixture value
-and its expected output. The 266 mutants run in one collector process (about three minutes and 0.9 GB per
+and its expected output. The 274 mutants run in one collector process (about three minutes and 0.9 GB per
 environment).
 
 **Residual risks (not covered by these processors):**
@@ -363,10 +375,16 @@ environment).
 - **Not covered by any rule:** span names beyond the customer-id, UUID and numeric-path rules (Micrometer
   Tracing names spans from low-cardinality observation names; an e-mail address put into a name stays), the
   resource and scope `schema_url`, and log `severity_text`.
-- Pattern limits: customer ids in any other format are masked only where they form a numeric path segment.
-  UUIDs outside URLs and path segments are kept on purpose. Phone numbers without a `+` are masked only in the
-  UAE mobile formats (`971`, `00971`, local `05x`); other `00` international prefixes are not; national ids only in the Emirates ID format. Client IPs are masked only in the two Envoy
-  fields named above. SQL masking covers single-quoted strings and numbers, not double-quoted or hex literals.
+- Pattern limits: customer ids in any other format are masked only where they form a numeric path segment. UUIDs
+  outside URLs and path segments are kept on purpose; in span attributes, span event names and attributes, trace
+  state, status message, log attributes and log bodies (not in resource and scope values), a UUID whose first three
+  groups are digits starting 3 to 6, or whose 12-digit last group or first two groups are digits starting `9715`, is
+  partly masked (`{pan}-b855-...`, `...-{phone}`), about one random v4 UUID in 2,700. In resource and scope values a
+  UUID-shaped token is kept whole even when its digits would read as a card number, and a value that already holds a
+  UUID written with `_u_` between its groups comes out with hyphens. Phone numbers without a `+` are masked only in
+  the UAE mobile formats (`971`, `00971`, local `05x`); other `00` international prefixes are not; national ids only
+  in the Emirates ID format. Client IPs are masked only in the two Envoy fields named above. SQL masking covers
+  single-quoted strings and numbers, not double-quoted or hex literals.
 - Keycloak user events: names are masked only in jboss-logging `key="value"` form (double quotes, the Keycloak 26
   default); a CR that sets another quote character for the jboss-logging listener bypasses the rule. Other
   personal details, for example `previous_`/`updated_` custom user attributes, get only the catch-all patterns;

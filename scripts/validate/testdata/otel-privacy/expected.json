@@ -67,7 +67,8 @@
     "version": "3.3.6",
     "attributes": {
      "fbx.note": "payer {iban} card {pan} mail {email} intl {phone} uae {phone} eid {national_id} auth Bearer {token} proof DPoP {token} id_token {jwt} cust {customer_id}",
-     "fbx.secrets": "basic Basic {token} form grant_type=authorization_code&code={secret}&client_secret={secret}&password={secret}&client_assertion={secret}&refresh_token={secret} cookie SESSION={cookie}; JSESSIONID={cookie} key x-api-key: {secret} status code=500 local {phone} or {phone} dial {phone} iban {iban} iban16 {iban} trace ae12f0e1d2c3b4a5968778695a4b3c2d amex {pan} hdr Set-Cookie: {cookie}"
+     "fbx.secrets": "basic Basic {token} form grant_type=authorization_code&code={secret}&client_secret={secret}&password={secret}&client_assertion={secret}&refresh_token={secret} cookie SESSION={cookie}; JSESSIONID={cookie} key x-api-key: {secret} status code=500 local {phone} or {phone} dial {phone} iban {iban} iban16 {iban} trace ae12f0e1d2c3b4a5968778695a4b3c2d amex {pan} hdr Set-Cookie: {cookie}",
+     "fbx.ids": "pod 66401168-2036-4418-b855-4f3b65b0e73b card {pan} instance 97150123-4567-4a2b-9c3d-5e6f7a8b9c0d upper 51234567-8901-4234-A567-89ABCDEF0123"
     }
    },
    "trace_state": "fbx1=payer {iban} card {pan} mail {email} intl {phone} uae {phone} eid {national_id} auth Bearer {token} proof DPoP {token} id_token {jwt} cust {customer_id},fbx2=basic Basic {token} form grant_type=authorization_code&code={secret}&client_secret={secret}&password={secret}&client_assertion={secret}&refresh_token={secret} cookie SESSION={cookie}; JSESSIONID={cookie} key x-api-key: {secret} status code=500 local {phone} or {phone} dial {phone} iban {iban} iban16 {iban} trace ae12f0e1d2c3b4a5968778695a4b3c2d amex {pan} hdr Set-Cookie: {cookie}",
@@ -87,7 +88,7 @@
     "service.name": "svc-pay-initiation-settlement",
     "service.namespace": "payments",
     "service.version": "1.4.2",
-    "service.instance.id": "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b",
+    "service.instance.id": "2f5eb0c7-e97c-481c-8400-971557252893",
     "deployment.environment.name": "prod",
     "telemetry.sdk.name": "opentelemetry",
     "telemetry.sdk.language": "java",
@@ -97,7 +98,7 @@
     "k8s.deployment.name": "svc-pay-initiation-settlement",
     "k8s.replicaset.name": "svc-pay-initiation-settlement-7d9f8b6c5d",
     "k8s.pod.name": "svc-pay-initiation-settlement-7d9f8b6c5d-x2x9z",
-    "k8s.pod.uid": "3f1d6c2e-8b4a-4e7f-9a21-5c6d7e8f9a0b",
+    "k8s.pod.uid": "66401168-2036-4418-b855-4f3b65b0e73b",
     "k8s.pod.ip": "10.0.42.17",
     "k8s.node.name": "ip-10-0-3-4.me-central-1.compute.internal",
     "k8s.container.name": "app",
@@ -193,7 +194,8 @@
     "version": "1.4.2",
     "attributes": {
      "fbx.note": "payer {iban} card {pan} mail {email} intl {phone} uae {phone} eid {national_id} auth Bearer {token} proof DPoP {token} id_token {jwt} cust {customer_id}",
-     "fbx.secrets": "basic Basic {token} form grant_type=authorization_code&code={secret}&client_secret={secret}&password={secret}&client_assertion={secret}&refresh_token={secret} cookie SESSION={cookie}; JSESSIONID={cookie} key x-api-key: {secret} status code=500 local {phone} or {phone} dial {phone} iban {iban} iban16 {iban} trace ae12f0e1d2c3b4a5968778695a4b3c2d amex {pan} hdr Set-Cookie: {cookie}"
+     "fbx.secrets": "basic Basic {token} form grant_type=authorization_code&code={secret}&client_secret={secret}&password={secret}&client_assertion={secret}&refresh_token={secret} cookie SESSION={cookie}; JSESSIONID={cookie} key x-api-key: {secret} status code=500 local {phone} or {phone} dial {phone} iban {iban} iban16 {iban} trace ae12f0e1d2c3b4a5968778695a4b3c2d amex {pan} hdr Set-Cookie: {cookie}",
+     "fbx.ids": "pod 66401168-2036-4418-b855-4f3b65b0e73b card {pan} instance 97150123-4567-4a2b-9c3d-5e6f7a8b9c0d upper 51234567-8901-4234-A567-89ABCDEF0123"
     }
    }
   },
@@ -344,7 +346,7 @@
     "service.name": "svc-pay-initiation-settlement",
     "service.namespace": "payments",
     "service.version": "1.4.2",
-    "service.instance.id": "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b",
+    "service.instance.id": "2f5eb0c7-e97c-481c-8400-971557252893",
     "deployment.environment.name": "prod",
     "telemetry.sdk.name": "opentelemetry",
     "telemetry.sdk.language": "java",
@@ -354,7 +356,7 @@
     "k8s.deployment.name": "svc-pay-initiation-settlement",
     "k8s.replicaset.name": "svc-pay-initiation-settlement-7d9f8b6c5d",
     "k8s.pod.name": "svc-pay-initiation-settlement-7d9f8b6c5d-x2x9z",
-    "k8s.pod.uid": "3f1d6c2e-8b4a-4e7f-9a21-5c6d7e8f9a0b",
+    "k8s.pod.uid": "66401168-2036-4418-b855-4f3b65b0e73b",
     "k8s.pod.ip": "10.0.42.17",
     "k8s.node.name": "ip-10-0-3-4.me-central-1.compute.internal",
     "k8s.container.name": "app",

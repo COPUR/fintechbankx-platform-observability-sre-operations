@@ -780,6 +780,12 @@
         "value": {
          "stringValue": "basic Basic dXNlcjpwYXNzd29yZA== form grant_type=authorization_code&code=SplxlOBeZQQYbYS6WxSbIA&client_secret=Zx9vQ2wE&password=hunter2&client_assertion=opaque-assertion&refresh_token=r1-opaque cookie SESSION=s3cr3tvalue; JSESSIONID=ABC123def key x-api-key: k-live-123 status code=500 local 050 123 4567 or 0501234567 dial 00971501234567 iban ae070331234567890123456 iban16 BE68539007547034 trace ae12f0e1d2c3b4a5968778695a4b3c2d amex 3782 822463 10005 hdr Set-Cookie: theme=dark; XSRF-TOKEN=abc123"
         }
+       },
+       {
+        "key": "fbx.ids",
+        "value": {
+         "stringValue": "pod 66401168-2036-4418-b855-4f3b65b0e73b card 4111111111111111 instance 97150123-4567-4a2b-9c3d-5e6f7a8b9c0d upper 51234567-8901-4234-A567-89ABCDEF0123"
+        }
        }
       ]
      },
@@ -1162,7 +1168,7 @@
      {
       "key": "service.instance.id",
       "value": {
-       "stringValue": "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b"
+       "stringValue": "2f5eb0c7-e97c-481c-8400-971557252893"
       }
      },
      {
@@ -1222,7 +1228,7 @@
      {
       "key": "k8s.pod.uid",
       "value": {
-       "stringValue": "3f1d6c2e-8b4a-4e7f-9a21-5c6d7e8f9a0b"
+       "stringValue": "66401168-2036-4418-b855-4f3b65b0e73b"
       }
      },
      {
