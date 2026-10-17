@@ -680,10 +680,10 @@ sum(rate(istio_requests_total{response_code="403"}[5m]))
 
 ## Support and Contacts
 
-**Observability Team:** observability@bank.com  
-**Infrastructure Team:** infrastructure@bank.com  
-**Security Team:** security@bank.com  
-**24/7 Operations:** operations@bank.com  
+**Observability Team:** observability@example.test  
+**Infrastructure Team:** infrastructure@example.test  
+**Security Team:** security@example.test  
+**24/7 Operations:** operations@example.test  
 
 **Documentation:** https://docs.banking.com/observability  
 **Runbooks:** https://docs.banking.com/runbooks  

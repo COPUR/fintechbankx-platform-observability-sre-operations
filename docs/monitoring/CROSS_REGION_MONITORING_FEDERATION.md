@@ -316,9 +316,9 @@ docker run -d \
   --name federation-monitoring \
   -p 8080:8080 \
   -e SPRING_PROFILES_ACTIVE=federation \
-  -e DB_PASSWORD=your_password \
-  -e REDIS_PASSWORD=your_redis_password \
-  -e FEDERATION_API_KEY=your_api_key \
+  -e DB_PASSWORD="${DB_PASSWORD}" \
+  -e REDIS_PASSWORD="${REDIS_PASSWORD}" \
+  -e FEDERATION_API_KEY="${FEDERATION_API_KEY}" \
   enterprise-loan-management:latest
 ```
 
