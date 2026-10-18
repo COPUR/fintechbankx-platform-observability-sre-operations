@@ -408,9 +408,10 @@ alertmanager:
               matchers: ['severity =~ "critical|warning"']
               repeat_interval: 12h
         # Core banking squad (accounts ledger, namespace corebanking). The ledger
-        # exports its outbox gauges always but runs its relay only with Helm
-        # OUTBOX_RELAY_ENABLED "true" (default "false"): enable it before the ledger
-        # is deployed, or OutboxRelayStalled pages corebanking-pager (runbook).
+        # runs its relay, and registers its outbox gauges, only with Helm
+        # OUTBOX_RELAY_ENABLED "true" (default "false"): without it no outbox alert
+        # fires for the ledger and nothing pages (runbook OutboxRelayStalled.md).
+        # Enable it before the ledger is deployed.
         - receiver: "null"
           matchers: ['squad = "corebanking"']
           continue: true

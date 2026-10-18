@@ -17,8 +17,8 @@ relay only with `OUTBOX_RELAY_ENABLED: "true"` in its Helm values (chart default
 outbox gauges only while the relay is on (`accounts.outbox.relay.enabled=true`, ledger change dee26b0). Deployed
 without it, the ledger exports no outbox series, so neither this alert nor OutboxParkedSignalMissing fires for it:
 every account event it writes stays unpublished and nothing pages. Enable its relay in each environment's values
-before deploying the ledger; from then on a stalled relay pages the corebanking squad like any other. A restart does
-not help.
+before deploying the ledger; from then on a stalled relay pages the corebanking squad like any other. Restarting
+the ledger does not turn the relay on; only the Helm value does.
 
 **A parked row also keeps this alert firing.** In the loan (`svc-ln-loan-lifecycle`), payment initiation
 (`svc-pay-initiation-settlement`), bulk (`svc-pay-bulk-orchestration`) and accounts ledger
