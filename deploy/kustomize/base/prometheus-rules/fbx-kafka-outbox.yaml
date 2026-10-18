@@ -79,6 +79,36 @@ spec:
       annotations:
         summary: '{{ $labels.service_id }} (squad {{ $labels.squad }}) runs an outbox relay but exports neither outbox_parked_events_total nor a parked gauge (outbox_parked_rows or outbox_parked_events); a parked event would not alert.'
         runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxParkedSignalMissing.md
+    - alert: OutboxSentWhileParked
+      expr: |
+        label_replace(label_replace(label_join(sum by (namespace, squad, service_id) (
+            (outbox_sent_while_parked_total{service_id!=""} unless last_over_time(outbox_sent_while_parked_total{service_id!=""}[1h] offset 15m))
+            or increase(outbox_sent_while_parked_total{service_id!=""}[15m])
+          ) > 0, "squad_or_namespace", ";", "squad", "namespace"), "squad", "$1", "squad_or_namespace", ";?([^;]+).*"), "squad_or_namespace", "", "squad_or_namespace", ".*")
+      labels:
+        severity: warning
+      annotations:
+        summary: '{{ $labels.service_id }} (squad {{ $labels.squad }}) sent {{ printf "%.0f" $value }} outbox event(s) to Kafka while an operator had parked them, in the last 15 minutes; replay those rows (last_error "sent while parked"), never discard them.'
+        runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxSentWhileParked.md
+    - alert: OutboxEventsDiscarded
+      expr: |
+        label_replace(label_replace(label_join(sum by (namespace, squad, service_id) (
+            (outbox_discarded_events_total{service_id!=""} unless last_over_time(outbox_discarded_events_total{service_id!=""}[1h] offset 15m))
+            or increase(outbox_discarded_events_total{service_id!=""}[15m])
+          ) > 0, "squad_or_namespace", ";", "squad", "namespace"), "squad", "$1", "squad_or_namespace", ";?([^;]+).*"), "squad_or_namespace", "", "squad_or_namespace", ".*")
+      labels:
+        severity: warning
+      annotations:
+        summary: '{{ $labels.service_id }} (squad {{ $labels.squad }}) discarded {{ printf "%.0f" $value }} parked outbox event(s) at an operator''s request in the last 15 minutes; they were never published (see outbox_discard_audit).'
+        runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxEventsDiscarded.md
+    - alert: OutboxDiscardPending
+      expr: label_replace(label_replace(label_join(max by (namespace, squad, service_id) (outbox_discard_pending_age_seconds{service_id!=""}) > 600, "squad_or_namespace", ";", "squad", "namespace"), "squad", "$1", "squad_or_namespace", ";?([^;]+).*"), "squad_or_namespace", "", "squad_or_namespace", ".*")
+      for: 5m
+      labels:
+        severity: warning
+      annotations:
+        summary: '{{ $labels.service_id }} (squad {{ $labels.squad }}) has an operator''s outbox discard request waiting for {{ $value | humanizeDuration }}; the relay has not carried it out.'
+        runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxDiscardPending.md
   - name: fintechbankx-kafka-clients
     rules:
     - record: service_id_client:kafka_consumer_records_lag_max:max
