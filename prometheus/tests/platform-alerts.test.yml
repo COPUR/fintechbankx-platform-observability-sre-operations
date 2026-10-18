@@ -395,7 +395,7 @@ tests:
               namespace: corebanking
               service_id: svc-acc-accounts-ledger
             exp_annotations:
-              summary: svc-acc-accounts-ledger (squad corebanking) sent 1 outbox event(s) to Kafka while an operator had parked them, in the last 15 minutes; replay those rows (last_error "sent while parked"), never discard them.
+              summary: svc-acc-accounts-ledger (squad corebanking) sent 1 outbox event(s) to Kafka while an operator had parked them, in the last 15 minutes; replay those rows, never discard them.
               runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxSentWhileParked.md
       - eval_time: 25m
         alertname: OutboxSentWhileParked
@@ -405,7 +405,7 @@ tests:
         exp_alerts:
           - exp_labels: *sent-while-parked
             exp_annotations:
-              summary: svc-acc-accounts-ledger (squad corebanking) sent 1 outbox event(s) to Kafka while an operator had parked them, in the last 15 minutes; replay those rows (last_error "sent while parked"), never discard them.
+              summary: svc-acc-accounts-ledger (squad corebanking) sent 1 outbox event(s) to Kafka while an operator had parked them, in the last 15 minutes; replay those rows, never discard them.
               runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxSentWhileParked.md
 
   - name: an operator discard request the relay has not carried out for 10 minutes warns, once for all replicas

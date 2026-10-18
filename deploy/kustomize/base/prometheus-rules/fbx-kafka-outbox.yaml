@@ -88,7 +88,7 @@ spec:
       labels:
         severity: warning
       annotations:
-        summary: '{{ $labels.service_id }} (squad {{ $labels.squad }}) sent {{ printf "%.0f" $value }} outbox event(s) to Kafka while an operator had parked them, in the last 15 minutes; replay those rows (last_error "sent while parked"), never discard them.'
+        summary: '{{ $labels.service_id }} (squad {{ $labels.squad }}) sent {{ printf "%.0f" $value }} outbox event(s) to Kafka while an operator had parked them, in the last 15 minutes; replay those rows, never discard them.'
         runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxSentWhileParked.md
     - alert: OutboxEventsDiscarded
       expr: |

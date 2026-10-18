@@ -31,13 +31,13 @@ The usual causes, in order:
    default), so with them a lock that outlasts it is held on purpose or by a shared login. Find it as the master
    user:
    `select pid, usename, state, xact_start, query from pg_stat_activity where state like 'idle in transaction%' or wait_event_type = 'Lock' order by xact_start;`
-2. **The row was sent while parked.** The relay noted "sent while parked" in `last_error` after the request was
-   made; the database then refuses carrying out the discard (OutboxSentWhileParked fired for it).
+2. **The row was sent while parked.** The relay recorded the send on the row (`sent_while_parked_at`) after the
+   request was made; the database then refuses carrying out the discard (OutboxSentWhileParked fired for it).
 3. **The relay does not run.** The service logs show no relay runs, or no replica holds the relay lock;
    OutboxRelayStalled fires as soon as any event waits longer than 900 s.
 
 The waiting requests, with a personal operator login (ledger):
-`select event_id, aggregate_id, park_reason, last_error, discard_requested_at, discard_requested_by from sc_acc_accounts_ledger.outbox_event where discard_requested_at is not null and published_at is null order by discard_requested_at;`
+`select event_id, aggregate_id, park_reason, sent_while_parked_at, discard_requested_at, discard_requested_by from sc_acc_accounts_ledger.outbox_event where discard_requested_at is not null and published_at is null order by discard_requested_at;`
 
 ## Mitigate
 
