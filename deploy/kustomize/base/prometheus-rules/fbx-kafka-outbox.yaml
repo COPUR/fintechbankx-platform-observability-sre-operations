@@ -14,7 +14,7 @@ spec:
     - record: service_id:outbox_pending_events:max
       expr: max by (namespace, service_id) ({__name__=~"(.+_)?outbox_pending(_events)?", service_id!=""})
     - record: service_id:outbox_oldest_pending_age_seconds:max
-      expr: max by (namespace, squad, service_id) (outbox_oldest_pending_age_seconds{service_id!=""})
+      expr: max by (namespace, squad, service_id) (label_replace(label_replace(label_join(outbox_oldest_pending_age_seconds{service_id!=""}, "squad_or_namespace", ";", "squad", "namespace"), "squad", "$1", "squad_or_namespace", ";?([^;]+).*"), "squad_or_namespace", "", "squad_or_namespace", ".*"))
     - alert: OutboxBacklogGrowing
       expr: |
         service_id:outbox_pending_events:max > 100 and delta(service_id:outbox_pending_events:max[10m]) > 0
@@ -26,7 +26,7 @@ spec:
         summary: '{{ $labels.service_id }} has {{ $value }} unpublished outbox events and the backlog is growing.'
         runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxBacklogGrowing.md
     - alert: OutboxRelayStalled
-      expr: label_replace(label_replace(label_join(service_id:outbox_oldest_pending_age_seconds:max > 900, "squad_or_namespace", ";", "squad", "namespace"), "squad", "$1", "squad_or_namespace", ";?([^;]+).*"), "squad_or_namespace", "", "squad_or_namespace", ".*")
+      expr: service_id:outbox_oldest_pending_age_seconds:max > 900
       for: 5m
       labels:
         severity: critical
@@ -36,10 +36,12 @@ spec:
         runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxRelayStalled.md
     - alert: OutboxSendFailures
       expr: |
-        label_replace(label_replace(label_join(sum by (namespace, squad, service_id, exception) (
+        sum by (namespace, squad, service_id, exception) (label_replace(label_replace(label_join(
             (outbox_send_failures_total{service_id!=""} unless last_over_time(outbox_send_failures_total{service_id!=""}[1h] offset 10m))
+            or (outbox_send_failures_total{service_id!=""} and on (namespace, pod) (max by (namespace, pod) (process_start_time_seconds{service_id!=""}) > time() - 600))
+            or ((outbox_send_failures_total{service_id!=""} unless outbox_send_failures_total{service_id!=""} offset 10m unless outbox_send_failures_total{service_id!=""} offset 15m) and on (namespace, pod) (max by (namespace, pod) (process_start_time_seconds{service_id!=""}) > time() - 4200))
             or increase(outbox_send_failures_total{service_id!=""}[10m])
-          ) > 0, "squad_or_namespace", ";", "squad", "namespace"), "squad", "$1", "squad_or_namespace", ";?([^;]+).*"), "squad_or_namespace", "", "squad_or_namespace", ".*")
+          , "squad_or_namespace", ";", "squad", "namespace"), "squad", "$1", "squad_or_namespace", ";?([^;]+).*"), "squad_or_namespace", "", "squad_or_namespace", ".*")) > 0
       labels:
         severity: warning
       annotations:
@@ -47,10 +49,12 @@ spec:
         runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxSendFailures.md
     - alert: OutboxEventsParked
       expr: |
-        label_replace(label_replace(label_join(sum by (namespace, squad, service_id, exception) (
+        sum by (namespace, squad, service_id, exception) (label_replace(label_replace(label_join(
             (outbox_parked_events_total{service_id!=""} unless last_over_time(outbox_parked_events_total{service_id!=""}[1h] offset 15m))
+            or (outbox_parked_events_total{service_id!=""} and on (namespace, pod) (max by (namespace, pod) (process_start_time_seconds{service_id!=""}) > time() - 900))
+            or ((outbox_parked_events_total{service_id!=""} unless outbox_parked_events_total{service_id!=""} offset 15m unless outbox_parked_events_total{service_id!=""} offset 20m) and on (namespace, pod) (max by (namespace, pod) (process_start_time_seconds{service_id!=""}) > time() - 4500))
             or increase(outbox_parked_events_total{service_id!=""}[15m])
-          ) > 0, "squad_or_namespace", ";", "squad", "namespace"), "squad", "$1", "squad_or_namespace", ";?([^;]+).*"), "squad_or_namespace", "", "squad_or_namespace", ".*")
+          , "squad_or_namespace", ";", "squad", "namespace"), "squad", "$1", "squad_or_namespace", ";?([^;]+).*"), "squad_or_namespace", "", "squad_or_namespace", ".*")) > 0
       labels:
         severity: warning
       annotations:
@@ -58,11 +62,11 @@ spec:
         runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxEventsParked.md
     - alert: OutboxEventsParked
       expr: |
-        label_replace(label_replace(label_join(max by (namespace, squad, service_id) (
+        max by (namespace, squad, service_id) (label_replace(label_replace(label_join(
             (last_over_time(outbox_parked_events{service_id!=""}[5m]) - min_over_time(outbox_parked_events{service_id!=""}[15m]))
             or (last_over_time(outbox_parked_rows{service_id!=""}[5m]) - min_over_time(outbox_parked_rows{service_id!=""}[15m]))
-          ) > 0
-          unless on (namespace, service_id) last_over_time(outbox_parked_events_total{service_id!=""}[1h]), "squad_or_namespace", ";", "squad", "namespace"), "squad", "$1", "squad_or_namespace", ";?([^;]+).*"), "squad_or_namespace", "", "squad_or_namespace", ".*")
+          , "squad_or_namespace", ";", "squad", "namespace"), "squad", "$1", "squad_or_namespace", ";?([^;]+).*"), "squad_or_namespace", "", "squad_or_namespace", ".*")) > 0
+          unless on (namespace, service_id) last_over_time(outbox_parked_events_total{service_id!=""}[1h])
       labels:
         severity: warning
         signal: parked-gauge
@@ -71,8 +75,8 @@ spec:
         runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxEventsParked.md
     - alert: OutboxParkedSignalMissing
       expr: |
-        label_replace(label_replace(label_join(group by (namespace, squad, service_id) (outbox_oldest_pending_age_seconds{service_id!=""})
-          unless on (namespace, service_id) {__name__=~"outbox_parked_(events|rows|events_total)", service_id!=""}, "squad_or_namespace", ";", "squad", "namespace"), "squad", "$1", "squad_or_namespace", ";?([^;]+).*"), "squad_or_namespace", "", "squad_or_namespace", ".*")
+        group by (namespace, squad, service_id) (label_replace(label_replace(label_join(outbox_oldest_pending_age_seconds{service_id!=""}, "squad_or_namespace", ";", "squad", "namespace"), "squad", "$1", "squad_or_namespace", ";?([^;]+).*"), "squad_or_namespace", "", "squad_or_namespace", ".*"))
+          unless on (namespace, service_id) {__name__=~"outbox_parked_(events|rows|events_total)", service_id!=""}
       for: 1h
       labels:
         severity: warning
@@ -81,10 +85,12 @@ spec:
         runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxParkedSignalMissing.md
     - alert: OutboxSentWhileParked
       expr: |
-        label_replace(label_replace(label_join(sum by (namespace, squad, service_id) (
+        sum by (namespace, squad, service_id) (label_replace(label_replace(label_join(
             (outbox_sent_while_parked_total{service_id!=""} unless last_over_time(outbox_sent_while_parked_total{service_id!=""}[1h] offset 15m))
+            or (outbox_sent_while_parked_total{service_id!=""} and on (namespace, pod) (max by (namespace, pod) (process_start_time_seconds{service_id!=""}) > time() - 900))
+            or ((outbox_sent_while_parked_total{service_id!=""} unless outbox_sent_while_parked_total{service_id!=""} offset 15m unless outbox_sent_while_parked_total{service_id!=""} offset 20m) and on (namespace, pod) (max by (namespace, pod) (process_start_time_seconds{service_id!=""}) > time() - 4500))
             or increase(outbox_sent_while_parked_total{service_id!=""}[15m])
-          ) > 0, "squad_or_namespace", ";", "squad", "namespace"), "squad", "$1", "squad_or_namespace", ";?([^;]+).*"), "squad_or_namespace", "", "squad_or_namespace", ".*")
+          , "squad_or_namespace", ";", "squad", "namespace"), "squad", "$1", "squad_or_namespace", ";?([^;]+).*"), "squad_or_namespace", "", "squad_or_namespace", ".*")) > 0
       labels:
         severity: warning
       annotations:
@@ -92,17 +98,19 @@ spec:
         runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxSentWhileParked.md
     - alert: OutboxEventsDiscarded
       expr: |
-        label_replace(label_replace(label_join(sum by (namespace, squad, service_id) (
+        sum by (namespace, squad, service_id) (label_replace(label_replace(label_join(
             (outbox_discarded_events_total{service_id!=""} unless last_over_time(outbox_discarded_events_total{service_id!=""}[1h] offset 15m))
+            or (outbox_discarded_events_total{service_id!=""} and on (namespace, pod) (max by (namespace, pod) (process_start_time_seconds{service_id!=""}) > time() - 900))
+            or ((outbox_discarded_events_total{service_id!=""} unless outbox_discarded_events_total{service_id!=""} offset 15m unless outbox_discarded_events_total{service_id!=""} offset 20m) and on (namespace, pod) (max by (namespace, pod) (process_start_time_seconds{service_id!=""}) > time() - 4500))
             or increase(outbox_discarded_events_total{service_id!=""}[15m])
-          ) > 0, "squad_or_namespace", ";", "squad", "namespace"), "squad", "$1", "squad_or_namespace", ";?([^;]+).*"), "squad_or_namespace", "", "squad_or_namespace", ".*")
+          , "squad_or_namespace", ";", "squad", "namespace"), "squad", "$1", "squad_or_namespace", ";?([^;]+).*"), "squad_or_namespace", "", "squad_or_namespace", ".*")) > 0
       labels:
         severity: warning
       annotations:
         summary: '{{ $labels.service_id }} (squad {{ $labels.squad }}) discarded {{ printf "%.0f" $value }} parked outbox event(s) at an operator''s request in the last 15 minutes; they were never published (see outbox_discard_audit).'
         runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxEventsDiscarded.md
     - alert: OutboxDiscardPending
-      expr: label_replace(label_replace(label_join(max by (namespace, squad, service_id) (outbox_discard_pending_age_seconds{service_id!=""}) > 600, "squad_or_namespace", ";", "squad", "namespace"), "squad", "$1", "squad_or_namespace", ";?([^;]+).*"), "squad_or_namespace", "", "squad_or_namespace", ".*")
+      expr: max by (namespace, squad, service_id) (label_replace(label_replace(label_join(outbox_discard_pending_age_seconds{service_id!=""}, "squad_or_namespace", ";", "squad", "namespace"), "squad", "$1", "squad_or_namespace", ";?([^;]+).*"), "squad_or_namespace", "", "squad_or_namespace", ".*")) > 600
       for: 5m
       labels:
         severity: warning

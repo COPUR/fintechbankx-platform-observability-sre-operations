@@ -35,14 +35,27 @@
 # the PodMonitor copies to every series (series without it are not evaluated,
 # like every other per-service rule). One threshold for every relay.
 # Routing: label squad = the service's own squad tag (management.metrics.tags),
-# or the namespace when a series has none. The scrape config must never set a
-# squad target label (it would replace the service's own;
-# scripts/validate/scrape_labels_check.py fails on it).
+# or the namespace when a series has none. The fill runs on each series before
+# the rule aggregates, so a service whose series are only partly tagged (a
+# rollout that adds or drops the tag) still gives one series per service. The
+# scrape config must never set a squad target label (it would replace the
+# service's own; scripts/validate/scrape_labels_check.py fails on it).
 # Counters are registered lazily by Micrometer (first failure / first park), so
-# increase() alone misses the first event of a new series: series with no sample
-# in the hour before the window count with their full value. last_over_time over
-# that hour (not an instant offset) keeps a missed scrape or a staleness marker
-# from making an old counter look new.
+# increase() alone misses the first event of a series. A counter rule therefore
+# also counts a series with its full value when:
+#   - it has no sample in the hour before the window (a new pod, or a new
+#     exception). last_over_time over that hour (not an instant offset) keeps a
+#     missed scrape or a staleness marker from making an old counter look new;
+#   - or its pod's process started inside the window (the application container
+#     restarted on the same pod, so the series came back with the same labels);
+#   - or its pod's process started in the last hour plus the window and the
+#     series was absent at two instants, the window's start and 5 minutes
+#     before it (its first event after such a restart came later than the
+#     window). One missed scrape is absent at one instant only.
+# process_start_time_seconds is the application's (Micrometer; the sidecar's
+# own metrics are prefixed istio_agent_). A service that does not export it
+# keeps the first rule only: a counter that comes back on the same pod alerts
+# only from its second event.
 # Pending-count gauges (loan_outbox_pending, payment_outbox_pending,
 # customer_outbox_pending, outbox_pending_events: accounts ledger, proposed
 # elsewhere) feed the backlog warning only: a count alone cannot tell a ramp
@@ -53,8 +66,9 @@ groups:
     rules:
       - record: service_id:outbox_pending_events:max
         expr: max by (namespace, service_id) ({__name__=~"(.+_)?outbox_pending(_events)?", service_id!=""})
+      # squad filled per series before the max (see the header).
       - record: service_id:outbox_oldest_pending_age_seconds:max
-        expr: max by (namespace, squad, service_id) (outbox_oldest_pending_age_seconds{service_id!=""})
+        expr: max by (namespace, squad, service_id) (label_replace(label_replace(label_join(outbox_oldest_pending_age_seconds{service_id!=""}, "squad_or_namespace", ";", "squad", "namespace"), "squad", "$1", "squad_or_namespace", ";?([^;]+).*"), "squad_or_namespace", "", "squad_or_namespace", ".*"))
       - alert: OutboxBacklogGrowing
         expr: |
           service_id:outbox_pending_events:max > 100 and delta(service_id:outbox_pending_events:max[10m]) > 0
@@ -68,7 +82,7 @@ groups:
       # Age, not count: a relay that keeps publishing during a ramp keeps the oldest
       # event seconds old; a stalled one lets it age one second per second.
       - alert: OutboxRelayStalled
-        expr: label_replace(label_replace(label_join(service_id:outbox_oldest_pending_age_seconds:max > 900, "squad_or_namespace", ";", "squad", "namespace"), "squad", "$1", "squad_or_namespace", ";?([^;]+).*"), "squad_or_namespace", "", "squad_or_namespace", ".*")
+        expr: service_id:outbox_oldest_pending_age_seconds:max > 900
         for: 5m
         labels:
           severity: critical
@@ -78,10 +92,12 @@ groups:
           runbook_url: "https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxRelayStalled.md"
       - alert: OutboxSendFailures
         expr: |
-          label_replace(label_replace(label_join(sum by (namespace, squad, service_id, exception) (
+          sum by (namespace, squad, service_id, exception) (label_replace(label_replace(label_join(
               (outbox_send_failures_total{service_id!=""} unless last_over_time(outbox_send_failures_total{service_id!=""}[1h] offset 10m))
+              or (outbox_send_failures_total{service_id!=""} and on (namespace, pod) (max by (namespace, pod) (process_start_time_seconds{service_id!=""}) > time() - 600))
+              or ((outbox_send_failures_total{service_id!=""} unless outbox_send_failures_total{service_id!=""} offset 10m unless outbox_send_failures_total{service_id!=""} offset 15m) and on (namespace, pod) (max by (namespace, pod) (process_start_time_seconds{service_id!=""}) > time() - 4200))
               or increase(outbox_send_failures_total{service_id!=""}[10m])
-            ) > 0, "squad_or_namespace", ";", "squad", "namespace"), "squad", "$1", "squad_or_namespace", ";?([^;]+).*"), "squad_or_namespace", "", "squad_or_namespace", ".*")
+            , "squad_or_namespace", ";", "squad", "namespace"), "squad", "$1", "squad_or_namespace", ";?([^;]+).*"), "squad_or_namespace", "", "squad_or_namespace", ".*")) > 0
         labels:
           severity: warning
         annotations:
@@ -89,10 +105,12 @@ groups:
           runbook_url: "https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxSendFailures.md"
       - alert: OutboxEventsParked
         expr: |
-          label_replace(label_replace(label_join(sum by (namespace, squad, service_id, exception) (
+          sum by (namespace, squad, service_id, exception) (label_replace(label_replace(label_join(
               (outbox_parked_events_total{service_id!=""} unless last_over_time(outbox_parked_events_total{service_id!=""}[1h] offset 15m))
+              or (outbox_parked_events_total{service_id!=""} and on (namespace, pod) (max by (namespace, pod) (process_start_time_seconds{service_id!=""}) > time() - 900))
+              or ((outbox_parked_events_total{service_id!=""} unless outbox_parked_events_total{service_id!=""} offset 15m unless outbox_parked_events_total{service_id!=""} offset 20m) and on (namespace, pod) (max by (namespace, pod) (process_start_time_seconds{service_id!=""}) > time() - 4500))
               or increase(outbox_parked_events_total{service_id!=""}[15m])
-            ) > 0, "squad_or_namespace", ";", "squad", "namespace"), "squad", "$1", "squad_or_namespace", ";?([^;]+).*"), "squad_or_namespace", "", "squad_or_namespace", ".*")
+            , "squad_or_namespace", ";", "squad", "namespace"), "squad", "$1", "squad_or_namespace", ";?([^;]+).*"), "squad_or_namespace", "", "squad_or_namespace", ".*")) > 0
         labels:
           severity: warning
         annotations:
@@ -103,11 +121,11 @@ groups:
       # Suppressed for any service that had a counter series in the last hour.
       - alert: OutboxEventsParked
         expr: |
-          label_replace(label_replace(label_join(max by (namespace, squad, service_id) (
+          max by (namespace, squad, service_id) (label_replace(label_replace(label_join(
               (last_over_time(outbox_parked_events{service_id!=""}[5m]) - min_over_time(outbox_parked_events{service_id!=""}[15m]))
               or (last_over_time(outbox_parked_rows{service_id!=""}[5m]) - min_over_time(outbox_parked_rows{service_id!=""}[15m]))
-            ) > 0
-            unless on (namespace, service_id) last_over_time(outbox_parked_events_total{service_id!=""}[1h]), "squad_or_namespace", ";", "squad", "namespace"), "squad", "$1", "squad_or_namespace", ";?([^;]+).*"), "squad_or_namespace", "", "squad_or_namespace", ".*")
+            , "squad_or_namespace", ";", "squad", "namespace"), "squad", "$1", "squad_or_namespace", ";?([^;]+).*"), "squad_or_namespace", "", "squad_or_namespace", ".*")) > 0
+            unless on (namespace, service_id) last_over_time(outbox_parked_events_total{service_id!=""}[1h])
         labels:
           severity: warning
           signal: parked-gauge
@@ -118,8 +136,8 @@ groups:
       # series at all. The counter is lazy, so only the gauges are required.
       - alert: OutboxParkedSignalMissing
         expr: |
-          label_replace(label_replace(label_join(group by (namespace, squad, service_id) (outbox_oldest_pending_age_seconds{service_id!=""})
-            unless on (namespace, service_id) {__name__=~"outbox_parked_(events|rows|events_total)", service_id!=""}, "squad_or_namespace", ";", "squad", "namespace"), "squad", "$1", "squad_or_namespace", ";?([^;]+).*"), "squad_or_namespace", "", "squad_or_namespace", ".*")
+          group by (namespace, squad, service_id) (label_replace(label_replace(label_join(outbox_oldest_pending_age_seconds{service_id!=""}, "squad_or_namespace", ";", "squad", "namespace"), "squad", "$1", "squad_or_namespace", ";?([^;]+).*"), "squad_or_namespace", "", "squad_or_namespace", ".*"))
+            unless on (namespace, service_id) {__name__=~"outbox_parked_(events|rows|events_total)", service_id!=""}
         for: 1h
         labels:
           severity: warning
@@ -127,13 +145,15 @@ groups:
           summary: "{{ $labels.service_id }} (squad {{ $labels.squad }}) runs an outbox relay but exports neither outbox_parked_events_total nor a parked gauge (outbox_parked_rows or outbox_parked_events); a parked event would not alert."
           runbook_url: "https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxParkedSignalMissing.md"
       # Operator discards. The two counters are lazy too (first sample already 1), so they
-      # follow the parked counter's pattern: a series new in the window counts in full.
+      # follow the parked counter's pattern (header): a series new in the window counts in full.
       - alert: OutboxSentWhileParked
         expr: |
-          label_replace(label_replace(label_join(sum by (namespace, squad, service_id) (
+          sum by (namespace, squad, service_id) (label_replace(label_replace(label_join(
               (outbox_sent_while_parked_total{service_id!=""} unless last_over_time(outbox_sent_while_parked_total{service_id!=""}[1h] offset 15m))
+              or (outbox_sent_while_parked_total{service_id!=""} and on (namespace, pod) (max by (namespace, pod) (process_start_time_seconds{service_id!=""}) > time() - 900))
+              or ((outbox_sent_while_parked_total{service_id!=""} unless outbox_sent_while_parked_total{service_id!=""} offset 15m unless outbox_sent_while_parked_total{service_id!=""} offset 20m) and on (namespace, pod) (max by (namespace, pod) (process_start_time_seconds{service_id!=""}) > time() - 4500))
               or increase(outbox_sent_while_parked_total{service_id!=""}[15m])
-            ) > 0, "squad_or_namespace", ";", "squad", "namespace"), "squad", "$1", "squad_or_namespace", ";?([^;]+).*"), "squad_or_namespace", "", "squad_or_namespace", ".*")
+            , "squad_or_namespace", ";", "squad", "namespace"), "squad", "$1", "squad_or_namespace", ";?([^;]+).*"), "squad_or_namespace", "", "squad_or_namespace", ".*")) > 0
         labels:
           severity: warning
         annotations:
@@ -141,10 +161,12 @@ groups:
           runbook_url: "https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxSentWhileParked.md"
       - alert: OutboxEventsDiscarded
         expr: |
-          label_replace(label_replace(label_join(sum by (namespace, squad, service_id) (
+          sum by (namespace, squad, service_id) (label_replace(label_replace(label_join(
               (outbox_discarded_events_total{service_id!=""} unless last_over_time(outbox_discarded_events_total{service_id!=""}[1h] offset 15m))
+              or (outbox_discarded_events_total{service_id!=""} and on (namespace, pod) (max by (namespace, pod) (process_start_time_seconds{service_id!=""}) > time() - 900))
+              or ((outbox_discarded_events_total{service_id!=""} unless outbox_discarded_events_total{service_id!=""} offset 15m unless outbox_discarded_events_total{service_id!=""} offset 20m) and on (namespace, pod) (max by (namespace, pod) (process_start_time_seconds{service_id!=""}) > time() - 4500))
               or increase(outbox_discarded_events_total{service_id!=""}[15m])
-            ) > 0, "squad_or_namespace", ";", "squad", "namespace"), "squad", "$1", "squad_or_namespace", ";?([^;]+).*"), "squad_or_namespace", "", "squad_or_namespace", ".*")
+            , "squad_or_namespace", ";", "squad", "namespace"), "squad", "$1", "squad_or_namespace", ";?([^;]+).*"), "squad_or_namespace", "", "squad_or_namespace", ".*")) > 0
         labels:
           severity: warning
         annotations:
@@ -154,7 +176,7 @@ groups:
       # session holds the row locked (the relay skips locked rows), the relay is off or
       # stalled, or the row was sent while parked. max: every replica reports the same age.
       - alert: OutboxDiscardPending
-        expr: label_replace(label_replace(label_join(max by (namespace, squad, service_id) (outbox_discard_pending_age_seconds{service_id!=""}) > 600, "squad_or_namespace", ";", "squad", "namespace"), "squad", "$1", "squad_or_namespace", ";?([^;]+).*"), "squad_or_namespace", "", "squad_or_namespace", ".*")
+        expr: max by (namespace, squad, service_id) (label_replace(label_replace(label_join(outbox_discard_pending_age_seconds{service_id!=""}, "squad_or_namespace", ";", "squad", "namespace"), "squad", "$1", "squad_or_namespace", ";?([^;]+).*"), "squad_or_namespace", "", "squad_or_namespace", ".*")) > 600
         for: 5m
         labels:
           severity: warning

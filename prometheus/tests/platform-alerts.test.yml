@@ -457,6 +457,144 @@ tests:
         alertname: OutboxEventsDiscarded
         exp_alerts: []
 
+  # A lazy counter that comes back on the same pod after a container restart keeps
+  # its labels, so it is not a new series; the pod's process start time
+  # (Micrometer process_start_time_seconds) tells the rules it restarted.
+  - name: a lazy counter that comes back on the same pod after a restart alerts (event 10 minutes after the restart)
+    interval: 1m
+    input_series:
+      # app container restarted at minute 60 (process start 3600 s); the counter was 1, then its first new event at minute 70
+      - series: 'process_start_time_seconds{namespace="corebanking",squad="corebanking",service_id="svc-acc-accounts-ledger",app="accounts-ledger-service",pod="acc-1"}'
+        values: '0x59 stale 3600x60'
+      - series: 'outbox_sent_while_parked_total{namespace="corebanking",squad="corebanking",service_id="svc-acc-accounts-ledger",app="accounts-ledger-service",pod="acc-1"}'
+        values: '1x59 stale _x9 1x50'
+    alert_rule_test:
+      - eval_time: 69m
+        alertname: OutboxSentWhileParked
+        exp_alerts: []
+      - eval_time: 70m
+        alertname: OutboxSentWhileParked
+        exp_alerts:
+          - exp_labels: *sent-while-parked
+            exp_annotations:
+              summary: svc-acc-accounts-ledger (squad corebanking) sent 1 outbox event(s) to Kafka while an operator had parked them, in the last 15 minutes; replay those rows, never discard them.
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxSentWhileParked.md
+      - eval_time: 86m
+        alertname: OutboxSentWhileParked
+        exp_alerts: []
+
+  - name: a lazy counter that comes back on the same pod alerts however long after the restart its first event comes
+    interval: 1m
+    input_series:
+      - series: 'process_start_time_seconds{namespace="corebanking",squad="corebanking",service_id="svc-acc-accounts-ledger",app="accounts-ledger-service",pod="acc-1"}'
+        values: '0x59 stale 3600x80'
+      - series: 'process_start_time_seconds{namespace="corebanking",squad="corebanking",service_id="svc-acc-accounts-ledger",app="accounts-ledger-service",pod="acc-2"}'
+        values: '0x59 stale 3600x80'
+      # acc-1: 4 discards before the restart at minute 60, the next one 30 minutes later
+      - series: 'outbox_discarded_events_total{namespace="corebanking",squad="corebanking",service_id="svc-acc-accounts-ledger",app="accounts-ledger-service",pod="acc-1"}'
+        values: '4x59 stale _x29 1x40'
+      # acc-2: 4 sends while parked before the restart, the next one 17 minutes later (alerts within 5 minutes)
+      - series: 'outbox_sent_while_parked_total{namespace="corebanking",squad="corebanking",service_id="svc-acc-accounts-ledger",app="accounts-ledger-service",pod="acc-2"}'
+        values: '4x59 stale _x16 1x50'
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: OutboxEventsDiscarded
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              squad: corebanking
+              namespace: corebanking
+              service_id: svc-acc-accounts-ledger
+            exp_annotations:
+              summary: svc-acc-accounts-ledger (squad corebanking) discarded 1 parked outbox event(s) at an operator's request in the last 15 minutes; they were never published (see outbox_discard_audit).
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxEventsDiscarded.md
+      - eval_time: 82m
+        alertname: OutboxSentWhileParked
+        exp_alerts:
+          - exp_labels: *sent-while-parked
+            exp_annotations:
+              summary: svc-acc-accounts-ledger (squad corebanking) sent 1 outbox event(s) to Kafka while an operator had parked them, in the last 15 minutes; replay those rows, never discard them.
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxSentWhileParked.md
+
+  - name: one missed scrape on a pod that restarted within the hour does not make its counter look new
+    interval: 1m
+    input_series:
+      - series: 'process_start_time_seconds{namespace="corebanking",squad="corebanking",service_id="svc-acc-accounts-ledger",app="accounts-ledger-service",pod="acc-1"}'
+        values: '0x59 stale 3600x60'
+      # restarted at minute 60, first new discard at minute 62 (alerts), one failed scrape at minute 85
+      - series: 'outbox_discarded_events_total{namespace="corebanking",squad="corebanking",service_id="svc-acc-accounts-ledger",app="accounts-ledger-service",pod="acc-1"}'
+        values: '4x59 stale _ 1x22 stale 1x30'
+    alert_rule_test:
+      - eval_time: 62m
+        alertname: OutboxEventsDiscarded
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              squad: corebanking
+              namespace: corebanking
+              service_id: svc-acc-accounts-ledger
+            exp_annotations:
+              summary: svc-acc-accounts-ledger (squad corebanking) discarded 1 parked outbox event(s) at an operator's request in the last 15 minutes; they were never published (see outbox_discard_audit).
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxEventsDiscarded.md
+      - eval_time: 100m
+        alertname: OutboxEventsDiscarded
+        exp_alerts: []
+      - eval_time: 105m
+        alertname: OutboxEventsDiscarded
+        exp_alerts: []
+
+  - name: a service whose series are partly tagged with its squad still alerts, once, routed to the squad
+    interval: 1m
+    input_series:
+      # a rollout that adds the squad tag: acc-1 tags, acc-2 not yet (namespace corebanking fills it)
+      - series: 'outbox_discard_pending_age_seconds{namespace="corebanking",squad="corebanking",service_id="svc-acc-accounts-ledger",app="accounts-ledger-service",pod="acc-1"}'
+        values: '0x4 0+60x25'
+      - series: 'outbox_discard_pending_age_seconds{namespace="corebanking",service_id="svc-acc-accounts-ledger",app="accounts-ledger-service",pod="acc-2"}'
+        values: '0x4 0+60x25'
+      - series: 'outbox_oldest_pending_age_seconds{namespace="corebanking",squad="corebanking",service_id="svc-acc-accounts-ledger",app="accounts-ledger-service",pod="acc-1"}'
+        values: '0+60x30'
+      - series: 'outbox_oldest_pending_age_seconds{namespace="corebanking",service_id="svc-acc-accounts-ledger",app="accounts-ledger-service",pod="acc-2"}'
+        values: '0+60x30'
+      - series: 'outbox_discarded_events_total{namespace="corebanking",squad="corebanking",service_id="svc-acc-accounts-ledger",app="accounts-ledger-service",pod="acc-1"}'
+        values: '_ _ _ 1x30'
+      - series: 'outbox_discarded_events_total{namespace="corebanking",service_id="svc-acc-accounts-ledger",app="accounts-ledger-service",pod="acc-2"}'
+        values: '_ _ _ 2x30'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: OutboxEventsDiscarded
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              squad: corebanking
+              namespace: corebanking
+              service_id: svc-acc-accounts-ledger
+            exp_annotations:
+              summary: svc-acc-accounts-ledger (squad corebanking) discarded 3 parked outbox event(s) at an operator's request in the last 15 minutes; they were never published (see outbox_discard_audit).
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxEventsDiscarded.md
+      - eval_time: 22m
+        alertname: OutboxDiscardPending
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              squad: corebanking
+              namespace: corebanking
+              service_id: svc-acc-accounts-ledger
+            exp_annotations:
+              summary: svc-acc-accounts-ledger (squad corebanking) has an operator's outbox discard request waiting for 17m 0s; the relay has not carried it out.
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxDiscardPending.md
+      - eval_time: 21m
+        alertname: OutboxRelayStalled
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              squad: corebanking
+              namespace: corebanking
+              service_id: svc-acc-accounts-ledger
+            exp_annotations:
+              summary: svc-acc-accounts-ledger (squad corebanking) has an outbox event pending for 21m 0s; domain events are not reaching Kafka.
+              description: The oldest unpublished outbox event is older than 15 minutes. Downstream contexts are working on stale state.
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxRelayStalled.md
+
   - name: a consumer group stuck on a partition pages the squad of the consuming service
     interval: 1m
     input_series:

@@ -33,8 +33,14 @@ The usual causes, in order:
    `select pid, usename, state, xact_start, query from pg_stat_activity where state like 'idle in transaction%' or wait_event_type = 'Lock' order by xact_start;`
 2. **The row was sent while parked.** The relay recorded the send on the row (`sent_while_parked_at`) after the
    request was made; the database then refuses carrying out the discard (OutboxSentWhileParked fired for it).
-3. **The relay does not run.** The service logs show no relay runs, or no replica holds the relay lock;
-   OutboxRelayStalled fires as soon as any event waits longer than 900 s.
+3. **The relay does not run, or a run is stuck.** The service logs show no relay runs; OutboxRelayStalled fires as
+   soon as any event waits longer than 900 s. A replica holds the relay lock only during a run (about once a second,
+   then it releases it), so finding no holder is normal between runs. A replica that holds it while no run completes
+   is stuck inside a run, for example marking a row sent while an operator's open transaction holds that row. Who
+   holds it (ledger; the lock key is in the ledger's RUNBOOK):
+   `select l.pid, a.client_addr, a.backend_start, a.state, a.wait_event_type from pg_locks l join pg_stat_activity a using (pid) where l.locktype = 'advisory' and l.classid = 6382435 and l.objid = 1601140084 and l.granted;`
+   The same holder over several minutes, with no relay run logged, is a stuck run: end the blocking session (cause
+   1), or restart the holder's pod (`kubectl -n corebanking delete pod <pod>`), which releases the lock.
 
 The waiting requests, with a personal operator login (ledger):
 `select event_id, aggregate_id, park_reason, sent_while_parked_at, discard_requested_at, discard_requested_by from sc_acc_accounts_ledger.outbox_event where discard_requested_at is not null and published_at is null order by discard_requested_at;`

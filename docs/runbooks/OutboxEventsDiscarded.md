@@ -40,7 +40,11 @@ cannot be undone: a published row is final.
 - No approved ticket, or a shared login in `requested_by`: treat it as a security incident. Keep the audit rows
   and the database's own log (pgaudit, connection logging), which name the session; have the consumers' squads
   reconcile the affected accounts against the ledger's API.
-- Do not delete or edit outbox or audit rows; the database refuses it anyway.
+- Do not delete or edit outbox or audit rows. The database refuses it for personal operator logins only: the schema
+  owner (migration login) and the master user can rewrite or delete `outbox_discard_audit` rows, `requested_by`
+  included, and the service's runtime login can delete a discarded outbox row. So when a shared login is suspected,
+  first copy the audit rows (the query above) and the database's log for that time out of the database, into the
+  incident ticket, before anyone else uses those logins.
 
 ## Escalate
 
