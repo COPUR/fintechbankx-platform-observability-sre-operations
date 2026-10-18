@@ -28,15 +28,16 @@ exports it is covered.
 
 1. The service's logs: "Outbox relay sent event <event id> (<type>) while an operator parked it" names the event.
 2. The rows, with a personal operator login (ledger):
-   `select event_id, aggregate_id, event_type, park_reason, sent_while_parked_at, last_error, discard_requested_at from sc_acc_accounts_ledger.outbox_event where sent_while_parked_at is not null;`
+   `select event_id, aggregate_id, event_type, park_reason, sent_while_parked_at, last_error, discard_requested_at from sc_acc_accounts_ledger.outbox_event where sent_while_parked_at is not null and published_at is null;`
 3. The change ticket of the park: why the operator parked it, and whether a discard was planned.
 
 ## Mitigate
 
 - Replay the row with the service's outbox procedure (ledger: `docs/RUNBOOK.md`, Outbox, replay statement). The
   relay sends it again in its original place, then the account's later rows; consumers de-duplicate on `eventId`.
-  The replay clears `sent_while_parked_at`; nothing else may. If a discard request is pending on the row, withdraw
-  it in the same statement (`discard_requested_at = null`); the replay alone is refused while a request is pending.
+  `sent_while_parked_at` stays set as the record of the send; operators cannot change it. If a discard request is
+  pending on the row, withdraw it in the same statement (`discard_requested_at = null`); the replay alone is
+  refused while a request is pending.
 - If the park was meant to keep a wrong event from consumers, it is too late for this one: they have it. Correct
   it with the consumers' squads (payments and lending for the ledger) through the service's own correction flow,
   never by a discard.
