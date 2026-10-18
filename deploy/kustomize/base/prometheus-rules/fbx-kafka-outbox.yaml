@@ -106,6 +106,7 @@ spec:
           , "squad_or_namespace", ";", "squad", "namespace"), "squad", "$1", "squad_or_namespace", ";?([^;]+).*"), "squad_or_namespace", "", "squad_or_namespace", ".*")) > 0
       labels:
         severity: warning
+        team: security
       annotations:
         summary: '{{ $labels.service_id }} (squad {{ $labels.squad }}) discarded {{ printf "%.0f" $value }} parked outbox event(s) at an operator''s request in the last 15 minutes; they were never published (see outbox_discard_audit).'
         runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxEventsDiscarded.md
@@ -117,6 +118,17 @@ spec:
       annotations:
         summary: '{{ $labels.service_id }} (squad {{ $labels.squad }}) has an operator''s outbox discard request waiting for {{ $value | humanizeDuration }}; the relay has not carried it out.'
         runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxDiscardPending.md
+    - alert: OutboxSeriesMissing
+      expr: |
+        max by (namespace, service_id) (up{service_id="svc-acc-accounts-ledger"}) == 1
+          unless on (namespace, service_id) outbox_oldest_pending_age_seconds{service_id="svc-acc-accounts-ledger"}
+      for: 1h
+      labels:
+        severity: warning
+        squad: corebanking
+      annotations:
+        summary: '{{ $labels.service_id }} is up but exports no outbox series; its relay is off (Helm OUTBOX_RELAY_ENABLED), so its account events are not published and no outbox alert can fire for it.'
+        runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxSeriesMissing.md
   - name: fintechbankx-kafka-clients
     rules:
     - record: service_id_client:kafka_consumer_records_lag_max:max

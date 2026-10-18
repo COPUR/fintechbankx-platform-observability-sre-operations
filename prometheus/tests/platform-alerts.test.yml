@@ -447,6 +447,7 @@ tests:
         exp_alerts:
           - exp_labels:
               severity: warning
+              team: security
               squad: corebanking
               namespace: corebanking
               service_id: svc-acc-accounts-ledger
@@ -502,6 +503,7 @@ tests:
         exp_alerts:
           - exp_labels:
               severity: warning
+              team: security
               squad: corebanking
               namespace: corebanking
               service_id: svc-acc-accounts-ledger
@@ -530,6 +532,7 @@ tests:
         exp_alerts:
           - exp_labels:
               severity: warning
+              team: security
               squad: corebanking
               namespace: corebanking
               service_id: svc-acc-accounts-ledger
@@ -565,6 +568,7 @@ tests:
         exp_alerts:
           - exp_labels:
               severity: warning
+              team: security
               squad: corebanking
               namespace: corebanking
               service_id: svc-acc-accounts-ledger
@@ -673,3 +677,35 @@ tests:
               summary: lending/loan-lifecycle-service accepts traffic that is not mutual TLS.
               description: Mesh-wide STRICT mTLS should make this impossible; a PeerAuthentication or sidecar opt-out weakened it.
               runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/MeshPlaintextTrafficAccepted.md
+
+  - name: the ledger up for an hour with no outbox series (relay off) warns corebanking; with the series it does not
+    interval: 1m
+    input_series:
+      - series: 'up{namespace="corebanking",service_id="svc-acc-accounts-ledger",pod="acc-1"}'
+        values: '1x120'
+      - series: 'up{namespace="corebanking",service_id="svc-acc-accounts-ledger",pod="acc-2"}'
+        values: '1x120'
+      # relay on from minute 90: the gauge appears and the alert resolves
+      - series: 'outbox_oldest_pending_age_seconds{namespace="corebanking",squad="corebanking",service_id="svc-acc-accounts-ledger",app="accounts-ledger-service",pod="acc-1"}'
+        values: '_x90 0x30'
+      # another service without outbox series is not this alert's business
+      - series: 'up{namespace="customer",service_id="svc-cus-profile-kyc",pod="c-1"}'
+        values: '1x120'
+    alert_rule_test:
+      - eval_time: 59m
+        alertname: OutboxSeriesMissing
+        exp_alerts: []
+      - eval_time: 61m
+        alertname: OutboxSeriesMissing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              squad: corebanking
+              namespace: corebanking
+              service_id: svc-acc-accounts-ledger
+            exp_annotations:
+              summary: svc-acc-accounts-ledger is up but exports no outbox series; its relay is off (Helm OUTBOX_RELAY_ENABLED), so its account events are not published and no outbox alert can fire for it.
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxSeriesMissing.md
+      - eval_time: 95m
+        alertname: OutboxSeriesMissing
+        exp_alerts: []

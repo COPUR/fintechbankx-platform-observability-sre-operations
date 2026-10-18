@@ -49,6 +49,7 @@ cannot be undone: a published row is final.
 ## Escalate
 
 Owning squad (label `squad`); the consumers' squads (payments, lending for the ledger); the platform squad (security
-stand-in) when the discard has no approved ticket or came from a shared login.
+stand-in) when the discard has no approved ticket or came from a shared login. The alert carries `team: security`, so
+the platform squad gets every discard as a ticket too.
 
 Record what you did and the evidence (queries, timestamps) in the incident ticket.

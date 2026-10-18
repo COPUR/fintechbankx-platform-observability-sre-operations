@@ -410,7 +410,8 @@ alertmanager:
         # Core banking squad (accounts ledger, namespace corebanking). The ledger
         # runs its relay, and registers its outbox gauges, only with Helm
         # OUTBOX_RELAY_ENABLED "true" (default "false"): without it no outbox alert
-        # fires for the ledger and nothing pages (runbook OutboxRelayStalled.md).
+        # fires for the ledger except OutboxSeriesMissing, a corebanking ticket after an
+        # hour (runbook OutboxSeriesMissing.md).
         # Enable it before the ledger is deployed.
         - receiver: "null"
           matchers: ['squad = "corebanking"']

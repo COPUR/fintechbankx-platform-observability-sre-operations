@@ -63,6 +63,12 @@ cases:
   - name: another squad's tag in namespace corebanking does not reach corebanking
     labels: {alertname: OutboxRelayStalled, severity: critical, squad: payments, namespace: corebanking}
     receivers: [payments-pager, payments-tickets, sre-pager, sre-tickets]
+  - name: ledger relay off (no outbox series) is a corebanking ticket
+    labels: {alertname: OutboxSeriesMissing, severity: warning, squad: corebanking, namespace: corebanking, service_id: svc-acc-accounts-ledger}
+    receivers: [corebanking-tickets, sre-tickets]
+  - name: an outbox discard is a corebanking ticket and a platform ticket (security stand-in)
+    labels: {alertname: OutboxEventsDiscarded, severity: warning, team: security, squad: corebanking, namespace: corebanking, service_id: svc-acc-accounts-ledger}
+    receivers: [platform-tickets, corebanking-tickets, sre-tickets]
   - name: platform squad
     labels: {alertname: KafkaUnderReplicatedPartitions, severity: critical, squad: platform}
     receivers: [platform-pager, platform-tickets, sre-pager, sre-tickets]

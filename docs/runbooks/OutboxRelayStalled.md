@@ -16,7 +16,8 @@ compliance, open-finance, corebanking, platform) when the series has none.
 relay only with `OUTBOX_RELAY_ENABLED: "true"` in its Helm values (chart default `"false"`), and it registers its
 outbox gauges only while the relay is on (`accounts.outbox.relay.enabled=true`, ledger change dee26b0). Deployed
 without it, the ledger exports no outbox series, so neither this alert nor OutboxParkedSignalMissing fires for it:
-every account event it writes stays unpublished and nothing pages. Enable its relay in each environment's values
+every account event it writes stays unpublished. OutboxSeriesMissing (warning, corebanking tickets) fires when
+the ledger has been up for an hour without the series. Enable its relay in each environment's values
 before deploying the ledger; from then on a stalled relay pages the corebanking squad like any other. Restarting
 the ledger does not turn the relay on; only the Helm value does.
 

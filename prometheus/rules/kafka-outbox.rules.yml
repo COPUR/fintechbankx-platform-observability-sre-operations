@@ -5,7 +5,8 @@
 # accounts ledger; retail, corporate and metadata only consume). The accounts
 # ledger runs its relay, and registers its outbox gauges, only with Helm
 # OUTBOX_RELAY_ENABLED "true" (default "false"): without it the ledger exports
-# no outbox series and no rule here fires for it (runbook OutboxRelayStalled.md).
+# no outbox series and no other rule here fires for it; OutboxSeriesMissing does
+# (warning after an hour up without the series).
 #   outbox_oldest_pending_age_seconds  gauge, age of the oldest unpublished event (all eleven)
 #   outbox_send_failures_total         counter, tag exception = simple class name (all eleven)
 #   outbox_parked_events_total         counter, tag exception = simple class name,
@@ -169,6 +170,7 @@ groups:
             , "squad_or_namespace", ";", "squad", "namespace"), "squad", "$1", "squad_or_namespace", ";?([^;]+).*"), "squad_or_namespace", "", "squad_or_namespace", ".*")) > 0
         labels:
           severity: warning
+          team: security
         annotations:
           summary: "{{ $labels.service_id }} (squad {{ $labels.squad }}) discarded {{ printf \"%.0f\" $value }} parked outbox event(s) at an operator's request in the last 15 minutes; they were never published (see outbox_discard_audit)."
           runbook_url: "https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxEventsDiscarded.md"
@@ -183,6 +185,20 @@ groups:
         annotations:
           summary: "{{ $labels.service_id }} (squad {{ $labels.squad }}) has an operator's outbox discard request waiting for {{ $value | humanizeDuration }}; the relay has not carried it out."
           runbook_url: "https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxDiscardPending.md"
+      # The ledger registers its outbox gauges only with the relay on (header): scraped and
+      # up for an hour with no outbox_oldest_pending_age_seconds means the relay is off and
+      # every outbox alert above is silent for it, so account events are not being published.
+      - alert: OutboxSeriesMissing
+        expr: |
+          max by (namespace, service_id) (up{service_id="svc-acc-accounts-ledger"}) == 1
+            unless on (namespace, service_id) outbox_oldest_pending_age_seconds{service_id="svc-acc-accounts-ledger"}
+        for: 1h
+        labels:
+          severity: warning
+          squad: corebanking
+        annotations:
+          summary: "{{ $labels.service_id }} is up but exports no outbox series; its relay is off (Helm OUTBOX_RELAY_ENABLED), so its account events are not published and no outbox alert can fire for it."
+          runbook_url: "https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxSeriesMissing.md"
   - name: fintechbankx-kafka-clients
     rules:
       # Micrometer KafkaClientMetrics (spring-kafka consumers). Replaces the monolith

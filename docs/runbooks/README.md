@@ -63,6 +63,7 @@ on an inline endpoint.
 - [OutboxRelayStalled](OutboxRelayStalled.md)
 - [OutboxSendFailures](OutboxSendFailures.md)
 - [OutboxSentWhileParked](OutboxSentWhileParked.md)
+- [OutboxSeriesMissing](OutboxSeriesMissing.md)
 - [README](README.md)
 - [SLOAvailabilityBudgetBurn](SLOAvailabilityBudgetBurn.md)
 - [SLOLatencyBudgetBurn](SLOLatencyBudgetBurn.md)
