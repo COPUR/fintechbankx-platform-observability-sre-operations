@@ -1,0 +1,499 @@
+# OpenTelemetry Collector agent: DaemonSet, one per node.
+# Applications send OTLP to otel-collector.observability.svc.cluster.local:4317
+# (gRPC) / :4318 (HTTP); the Service uses internalTrafficPolicy Local so spans
+# stay on the node. The agent also tails container logs (/var/log/pods).
+# Traces are forwarded to the gateway with the loadbalancing exporter keyed by
+# trace id, so every span of a trace reaches the same gateway pod for tail sampling.
+fullnameOverride: otel-collector
+mode: daemonset
+
+image:
+  repository: otel/opentelemetry-collector-contrib
+  tag: "0.111.0"
+command:
+  name: otelcol-contrib
+
+presets:
+  # Adds the filelog receiver, hostPath mounts for /var/log/pods and the logs pipeline.
+  logsCollection:
+    enabled: true
+    includeCollectorLogs: false
+    storeCheckpoints: true
+  # Adds k8sattributes (pod, namespace, deployment, node) and the RBAC it needs.
+  kubernetesAttributes:
+    enabled: true
+
+service:
+  enabled: true
+  internalTrafficPolicy: Local
+
+ports:
+  otlp:
+    enabled: true
+    containerPort: 4317
+    servicePort: 4317
+    hostPort: null
+    protocol: TCP
+    appProtocol: grpc
+  otlp-http:
+    enabled: true
+    containerPort: 4318
+    servicePort: 4318
+    hostPort: null
+    protocol: TCP
+    appProtocol: http
+  jaeger-compact:
+    enabled: false
+  jaeger-thrift:
+    enabled: false
+  jaeger-grpc:
+    enabled: false
+  zipkin:
+    enabled: false
+  metrics:
+    enabled: true
+    containerPort: 8888
+    servicePort: 8888
+    protocol: TCP
+
+podLabels:
+  sidecar.istio.io/inject: "true"
+
+# extraEnvs (K8S_NODE_NAME, K8S_CLUSTER_NAME) are set in otel-collector.env.yaml.gotmpl.
+
+# Reading /var/log/pods needs root (files are 0640 root); no capabilities, no
+# privilege escalation, read-only root filesystem.
+securityContext:
+  runAsUser: 0
+  runAsGroup: 0
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: ["ALL"]
+  seccompProfile:
+    type: RuntimeDefault
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    memory: 512Mi
+
+priorityClassName: system-node-critical
+
+config:
+  receivers:
+    otlp:
+      protocols:
+        grpc:
+          endpoint: ${env:MY_POD_IP}:4317
+        http:
+          endpoint: ${env:MY_POD_IP}:4318
+    jaeger: null
+    zipkin: null
+    prometheus: null
+  processors:
+    memory_limiter:
+      check_interval: 1s
+      limit_percentage: 80
+      spike_limit_percentage: 25
+    # Behind the Istio sidecar the peer address is 127.0.0.6, so association by
+    # connection does not work. Services set k8s.pod.uid / k8s.pod.ip via
+    # OTEL_RESOURCE_ATTRIBUTES (downward API); logs carry k8s.pod.uid from the file path.
+    k8sattributes:
+      filter:
+        node_from_env_var: K8S_NODE_NAME
+      passthrough: false
+      pod_association:
+        - sources:
+            - from: resource_attribute
+              name: k8s.pod.uid
+        - sources:
+            - from: resource_attribute
+              name: k8s.pod.ip
+        - sources:
+            - from: connection
+      extract:
+        metadata:
+          - k8s.namespace.name
+          - k8s.pod.name
+          - k8s.pod.uid
+          - k8s.deployment.name
+          - k8s.node.name
+          - k8s.container.name
+        labels:
+          - tag_name: fintechbankx.service_id
+            key: fintechbankx.io/service-id
+            from: pod
+          - tag_name: fintechbankx.part_of
+            key: app.kubernetes.io/part-of
+            from: pod
+    # Monolith privacy processor, kept: identifiers never leave the node.
+    attributes/privacy:
+      # Identifier and credential keys are deleted: explicit keys and case-insensitive
+      # key patterns, header keys with or without the http.*.header. prefix (header
+      # attributes are string arrays per semconv, out of reach of value patterns).
+      actions:
+        - {key: customer.id, action: delete}
+        - {key: customer_id, action: delete}
+        - {key: account_id, action: delete}
+        - {key: iban, action: delete}
+        - {key: payment.id, action: delete}
+        - {key: payment_id, action: delete}
+        - {pattern: "(?i)^(phone|phone_number|phonenumber|mobile|email|emirates_id|national_identity_number|customerid|accountnumber|account\\.id)$", action: delete}
+        - {pattern: "(?i)^(http\\.request\\.header\\.|http\\.response\\.header\\.)?(authorization|dpop|cookie|set-cookie|x-api-key|proxy-authorization)$", action: delete}
+    # Masks identifiers and credentials left in values (http.route kept).
+    # Rules and residual risks: docs/observability/PLATFORM_OBSERVABILITY.md
+    # ("Telemetry redaction"). Keep identical in the agent and gateway values;
+    # scripts/validate/otel_privacy_test.py fails on drift and, with --mutants, on
+    # any rule no fixture depends on. Values pass through the chart's tpl: write
+    # capture groups as $${1} and never use double braces.
+    transform/privacy:
+      error_mode: ignore
+      trace_statements:
+        # identifier-bearing resource attributes
+        - context: resource
+          statements:
+            - delete_matching_keys(attributes, "(?i)^(enduser\\..+|customer[._]?id|account[._]?(id|number)|iban|email|phone(_?number)?|mobile)$")
+        - context: span
+          statements:
+            # identifiers in URL and span-name paths; http.route is never touched
+            - replace_pattern(attributes["url.path"], "(?i)\\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\b", "{uuid}")
+            - replace_pattern(attributes["url.path"], "/\\d+\\b", "/{id}")
+            - replace_pattern(attributes["http.target"], "(?i)\\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\b", "{uuid}")
+            - replace_pattern(attributes["http.target"], "/\\d+\\b", "/{id}")
+            - replace_pattern(attributes["http.target"], "\\?.*$", "?{query}")
+            - replace_pattern(attributes["url.full"], "(?i)\\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\b", "{uuid}")
+            - replace_pattern(attributes["url.full"], "([^/])/\\d+\\b", "$${1}/{id}")
+            - replace_pattern(attributes["url.full"], "\\?.*$", "?{query}")
+            - replace_pattern(attributes["http.url"], "(?i)\\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\b", "{uuid}")
+            - replace_pattern(attributes["http.url"], "([^/])/\\d+\\b", "$${1}/{id}")
+            - replace_pattern(attributes["http.url"], "\\?.*$", "?{query}")
+            - set(attributes["url.query"], "{query}") where attributes["url.query"] != nil
+            - replace_pattern(name, "\\bCUST-[0-9A-Fa-f]{8}\\b", "{customer_id}")
+            - replace_pattern(name, "(?i)\\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\b", "{uuid}")
+            - replace_pattern(name, "/\\d+\\b", "/{id}")
+            # SQL literals (old and new semconv keys)
+            - replace_pattern(attributes["db.statement"], "'(?:[^']|'')*'", "'?'")
+            - replace_pattern(attributes["db.statement"], "\\b\\d+(?:\\.\\d+)?\\b", "?")
+            - replace_pattern(attributes["db.query.text"], "'(?:[^']|'')*'", "'?'")
+            - replace_pattern(attributes["db.query.text"], "\\b\\d+(?:\\.\\d+)?\\b", "?")
+            # catch-all on every span attribute value (customer ids in URLs included;
+            # http.route has no match)
+            - replace_all_patterns(attributes, "value", "(?i)\\b(Bearer|DPoP)\\s+[A-Za-z0-9._~+/=-]+", "$${1} {token}")
+            - replace_all_patterns(attributes, "value", "(?i)\\b(Basic)\\s+[A-Za-z0-9+/=]{8,}", "$${1} {token}")
+            - replace_all_patterns(attributes, "value", "(?i)\\b(client_secret|password|passwd|secret|api[_-]?key|refresh_token|access_token|id_token|code_verifier|client_assertion)=[^&\\s\"]+", "$${1}={secret}")
+            - replace_all_patterns(attributes, "value", "(?i)(^|[?&])(code)=[^&\\s\"]+", "$${1}$${2}={secret}")
+            - replace_all_patterns(attributes, "value", "(?i)\\b(SESSION|JSESSIONID|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY|AUTH_SESSION_ID)=[^;\\s\"]+", "$${1}={cookie}")
+            - replace_all_patterns(attributes, "value", "(?i)\\b(Set-Cookie|Cookie)(:\\s*)[^\\r\\n\"]+", "$${1}$${2}{cookie}")
+            - replace_all_patterns(attributes, "value", "(?i)\\b(x-api-key)([\\\"']?\\s*:\\s*[\\\"']?)[^\\s,;&\\\"']+", "$${1}$${2}{secret}")
+            - replace_all_patterns(attributes, "value", "eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]*", "{jwt}")
+            - replace_all_patterns(attributes, "value", "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}", "{email}")
+            - replace_all_patterns(attributes, "value", "\\b784-?\\d{4}-?\\d{7}-?\\d\\b", "{national_id}")
+            - replace_all_patterns(attributes, "value", "(?:\\+|\\b00|\\b)971[ -]?5\\d(?:[ -]?\\d){7}\\b", "{phone}")
+            - replace_all_patterns(attributes, "value", "\\b05\\d(?:[ -]?\\d){7}\\b", "{phone}")
+            - replace_all_patterns(attributes, "value", "\\+\\d{1,3}[ -]?\\d(?:[ -]?\\d){6,13}\\b", "{phone}")
+            - replace_all_patterns(attributes, "value", "\\b[A-Z]{2}\\d{2}(?:[ ]?[A-Z0-9]){11,30}\\b", "{iban}")
+            - replace_all_patterns(attributes, "value", "(?i)\\b[a-z]{2}\\d{2}(?:[a-z0-9]{11}|[a-z0-9]{13,27}|[a-z0-9]{29,30})\\b", "{iban}")
+            - replace_all_patterns(attributes, "value", "\\b[3-6]\\d{3}(?:[ -]?\\d{4}){2}[ -]?\\d{1,7}\\b", "{pan}")
+            - replace_all_patterns(attributes, "value", "\\b3[47]\\d{2}[ -]?\\d{6}[ -]?\\d{5}\\b", "{pan}")
+            - replace_all_patterns(attributes, "value", "\\bCUST-[0-9A-Fa-f]{8}\\b", "{customer_id}")
+            # the span's W3C trace state (an incoming tracestate header is kept as received)
+            - replace_pattern(trace_state, "(?i)\\b(Bearer|DPoP)\\s+[A-Za-z0-9._~+/=-]+", "$${1} {token}")
+            - replace_pattern(trace_state, "(?i)\\b(Basic)\\s+[A-Za-z0-9+/=]{8,}", "$${1} {token}")
+            - replace_pattern(trace_state, "(?i)\\b(client_secret|password|passwd|secret|api[_-]?key|refresh_token|access_token|id_token|code_verifier|client_assertion)=[^&\\s\"]+", "$${1}={secret}")
+            - replace_pattern(trace_state, "(?i)(^|[?&])(code)=[^&\\s\"]+", "$${1}$${2}={secret}")
+            - replace_pattern(trace_state, "(?i)\\b(SESSION|JSESSIONID|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY|AUTH_SESSION_ID)=[^;\\s\"]+", "$${1}={cookie}")
+            - replace_pattern(trace_state, "(?i)\\b(Set-Cookie|Cookie)(:\\s*)[^\\r\\n\"]+", "$${1}$${2}{cookie}")
+            - replace_pattern(trace_state, "(?i)\\b(x-api-key)([\\\"']?\\s*:\\s*[\\\"']?)[^\\s,;&\\\"']+", "$${1}$${2}{secret}")
+            - replace_pattern(trace_state, "eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]*", "{jwt}")
+            - replace_pattern(trace_state, "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}", "{email}")
+            - replace_pattern(trace_state, "\\b784-?\\d{4}-?\\d{7}-?\\d\\b", "{national_id}")
+            - replace_pattern(trace_state, "(?:\\+|\\b00|\\b)971[ -]?5\\d(?:[ -]?\\d){7}\\b", "{phone}")
+            - replace_pattern(trace_state, "\\b05\\d(?:[ -]?\\d){7}\\b", "{phone}")
+            - replace_pattern(trace_state, "\\+\\d{1,3}[ -]?\\d(?:[ -]?\\d){6,13}\\b", "{phone}")
+            - replace_pattern(trace_state, "\\b[A-Z]{2}\\d{2}(?:[ ]?[A-Z0-9]){11,30}\\b", "{iban}")
+            - replace_pattern(trace_state, "(?i)\\b[a-z]{2}\\d{2}(?:[a-z0-9]{11}|[a-z0-9]{13,27}|[a-z0-9]{29,30})\\b", "{iban}")
+            - replace_pattern(trace_state, "\\b[3-6]\\d{3}(?:[ -]?\\d{4}){2}[ -]?\\d{1,7}\\b", "{pan}")
+            - replace_pattern(trace_state, "\\b3[47]\\d{2}[ -]?\\d{6}[ -]?\\d{5}\\b", "{pan}")
+            - replace_pattern(trace_state, "\\bCUST-[0-9A-Fa-f]{8}\\b", "{customer_id}")
+            # the span status message (Micrometer Tracing sets it to the exception message)
+            - replace_pattern(status.message, "(?i)\\b(Bearer|DPoP)\\s+[A-Za-z0-9._~+/=-]+", "$${1} {token}")
+            - replace_pattern(status.message, "(?i)\\b(Basic)\\s+[A-Za-z0-9+/=]{8,}", "$${1} {token}")
+            - replace_pattern(status.message, "(?i)\\b(client_secret|password|passwd|secret|api[_-]?key|refresh_token|access_token|id_token|code_verifier|client_assertion)=[^&\\s\"]+", "$${1}={secret}")
+            - replace_pattern(status.message, "(?i)(^|[?&])(code)=[^&\\s\"]+", "$${1}$${2}={secret}")
+            - replace_pattern(status.message, "(?i)\\b(SESSION|JSESSIONID|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY|AUTH_SESSION_ID)=[^;\\s\"]+", "$${1}={cookie}")
+            - replace_pattern(status.message, "(?i)\\b(Set-Cookie|Cookie)(:\\s*)[^\\r\\n\"]+", "$${1}$${2}{cookie}")
+            - replace_pattern(status.message, "(?i)\\b(x-api-key)([\\\"']?\\s*:\\s*[\\\"']?)[^\\s,;&\\\"']+", "$${1}$${2}{secret}")
+            - replace_pattern(status.message, "eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]*", "{jwt}")
+            - replace_pattern(status.message, "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}", "{email}")
+            - replace_pattern(status.message, "\\b784-?\\d{4}-?\\d{7}-?\\d\\b", "{national_id}")
+            - replace_pattern(status.message, "(?:\\+|\\b00|\\b)971[ -]?5\\d(?:[ -]?\\d){7}\\b", "{phone}")
+            - replace_pattern(status.message, "\\b05\\d(?:[ -]?\\d){7}\\b", "{phone}")
+            - replace_pattern(status.message, "\\+\\d{1,3}[ -]?\\d(?:[ -]?\\d){6,13}\\b", "{phone}")
+            - replace_pattern(status.message, "\\b[A-Z]{2}\\d{2}(?:[ ]?[A-Z0-9]){11,30}\\b", "{iban}")
+            - replace_pattern(status.message, "(?i)\\b[a-z]{2}\\d{2}(?:[a-z0-9]{11}|[a-z0-9]{13,27}|[a-z0-9]{29,30})\\b", "{iban}")
+            - replace_pattern(status.message, "\\b[3-6]\\d{3}(?:[ -]?\\d{4}){2}[ -]?\\d{1,7}\\b", "{pan}")
+            - replace_pattern(status.message, "\\b3[47]\\d{2}[ -]?\\d{6}[ -]?\\d{5}\\b", "{pan}")
+            - replace_pattern(status.message, "\\bCUST-[0-9A-Fa-f]{8}\\b", "{customer_id}")
+            # span links: no OTTL context reaches a link's attributes or trace state, so
+            # every link is dropped (the setter empties the span's link list, then copies
+            # that same, now empty, list back); the redaction test fails if an upgrade
+            # changes this
+            - set(links, links)
+        # span event attributes, e.g. exception.message and exception.stacktrace
+        - context: spanevent
+          statements:
+            - replace_all_patterns(attributes, "value", "(?i)\\b(Bearer|DPoP)\\s+[A-Za-z0-9._~+/=-]+", "$${1} {token}")
+            - replace_all_patterns(attributes, "value", "(?i)\\b(Basic)\\s+[A-Za-z0-9+/=]{8,}", "$${1} {token}")
+            - replace_all_patterns(attributes, "value", "(?i)\\b(client_secret|password|passwd|secret|api[_-]?key|refresh_token|access_token|id_token|code_verifier|client_assertion)=[^&\\s\"]+", "$${1}={secret}")
+            - replace_all_patterns(attributes, "value", "(?i)(^|[?&])(code)=[^&\\s\"]+", "$${1}$${2}={secret}")
+            - replace_all_patterns(attributes, "value", "(?i)\\b(SESSION|JSESSIONID|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY|AUTH_SESSION_ID)=[^;\\s\"]+", "$${1}={cookie}")
+            - replace_all_patterns(attributes, "value", "(?i)\\b(Set-Cookie|Cookie)(:\\s*)[^\\r\\n\"]+", "$${1}$${2}{cookie}")
+            - replace_all_patterns(attributes, "value", "(?i)\\b(x-api-key)([\\\"']?\\s*:\\s*[\\\"']?)[^\\s,;&\\\"']+", "$${1}$${2}{secret}")
+            - replace_all_patterns(attributes, "value", "eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]*", "{jwt}")
+            - replace_all_patterns(attributes, "value", "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}", "{email}")
+            - replace_all_patterns(attributes, "value", "\\b784-?\\d{4}-?\\d{7}-?\\d\\b", "{national_id}")
+            - replace_all_patterns(attributes, "value", "(?:\\+|\\b00|\\b)971[ -]?5\\d(?:[ -]?\\d){7}\\b", "{phone}")
+            - replace_all_patterns(attributes, "value", "\\b05\\d(?:[ -]?\\d){7}\\b", "{phone}")
+            - replace_all_patterns(attributes, "value", "\\+\\d{1,3}[ -]?\\d(?:[ -]?\\d){6,13}\\b", "{phone}")
+            - replace_all_patterns(attributes, "value", "\\b[A-Z]{2}\\d{2}(?:[ ]?[A-Z0-9]){11,30}\\b", "{iban}")
+            - replace_all_patterns(attributes, "value", "(?i)\\b[a-z]{2}\\d{2}(?:[a-z0-9]{11}|[a-z0-9]{13,27}|[a-z0-9]{29,30})\\b", "{iban}")
+            - replace_all_patterns(attributes, "value", "\\b[3-6]\\d{3}(?:[ -]?\\d{4}){2}[ -]?\\d{1,7}\\b", "{pan}")
+            - replace_all_patterns(attributes, "value", "\\b3[47]\\d{2}[ -]?\\d{6}[ -]?\\d{5}\\b", "{pan}")
+            - replace_all_patterns(attributes, "value", "\\bCUST-[0-9A-Fa-f]{8}\\b", "{customer_id}")
+        # span event names
+        - context: spanevent
+          statements:
+            - replace_pattern(name, "(?i)\\b(Bearer|DPoP)\\s+[A-Za-z0-9._~+/=-]+", "$${1} {token}")
+            - replace_pattern(name, "(?i)\\b(Basic)\\s+[A-Za-z0-9+/=]{8,}", "$${1} {token}")
+            - replace_pattern(name, "(?i)\\b(client_secret|password|passwd|secret|api[_-]?key|refresh_token|access_token|id_token|code_verifier|client_assertion)=[^&\\s\"]+", "$${1}={secret}")
+            - replace_pattern(name, "(?i)(^|[?&])(code)=[^&\\s\"]+", "$${1}$${2}={secret}")
+            - replace_pattern(name, "(?i)\\b(SESSION|JSESSIONID|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY|AUTH_SESSION_ID)=[^;\\s\"]+", "$${1}={cookie}")
+            - replace_pattern(name, "(?i)\\b(Set-Cookie|Cookie)(:\\s*)[^\\r\\n\"]+", "$${1}$${2}{cookie}")
+            - replace_pattern(name, "(?i)\\b(x-api-key)([\\\"']?\\s*:\\s*[\\\"']?)[^\\s,;&\\\"']+", "$${1}$${2}{secret}")
+            - replace_pattern(name, "eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]*", "{jwt}")
+            - replace_pattern(name, "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}", "{email}")
+            - replace_pattern(name, "\\b784-?\\d{4}-?\\d{7}-?\\d\\b", "{national_id}")
+            - replace_pattern(name, "(?:\\+|\\b00|\\b)971[ -]?5\\d(?:[ -]?\\d){7}\\b", "{phone}")
+            - replace_pattern(name, "\\b05\\d(?:[ -]?\\d){7}\\b", "{phone}")
+            - replace_pattern(name, "\\+\\d{1,3}[ -]?\\d(?:[ -]?\\d){6,13}\\b", "{phone}")
+            - replace_pattern(name, "\\b[A-Z]{2}\\d{2}(?:[ ]?[A-Z0-9]){11,30}\\b", "{iban}")
+            - replace_pattern(name, "(?i)\\b[a-z]{2}\\d{2}(?:[a-z0-9]{11}|[a-z0-9]{13,27}|[a-z0-9]{29,30})\\b", "{iban}")
+            - replace_pattern(name, "\\b[3-6]\\d{3}(?:[ -]?\\d{4}){2}[ -]?\\d{1,7}\\b", "{pan}")
+            - replace_pattern(name, "\\b3[47]\\d{2}[ -]?\\d{6}[ -]?\\d{5}\\b", "{pan}")
+            - replace_pattern(name, "\\bCUST-[0-9A-Fa-f]{8}\\b", "{customer_id}")
+        # resource attribute values left after the key deletion above, and
+        # instrumentation-scope attribute values (scope name and version are not touched):
+        # the span event patterns, between two UUID statements. Resource values hold
+        # UUIDs on every record (k8s.pod.uid, service.instance.id), and a random UUID can
+        # line up with the card pattern (first three groups all digits, 8+4+4) or the 971
+        # mobile pattern (a 12-digit group): its hyphens become _u_ before the patterns
+        # and come back after, so every UUID is kept whole. Same list (YAML anchor) for the
+        # scope here and for the resource and scope in log_statements.
+        - context: resource
+          statements: &resource_scope_value_masks
+            - replace_all_patterns(attributes, "value", "\\b([0-9A-Fa-f]{8})-([0-9A-Fa-f]{4})-([0-9A-Fa-f]{4})-([0-9A-Fa-f]{4})-([0-9A-Fa-f]{12})\\b", "$${1}_u_$${2}_u_$${3}_u_$${4}_u_$${5}")
+            - replace_all_patterns(attributes, "value", "(?i)\\b(Bearer|DPoP)\\s+[A-Za-z0-9._~+/=-]+", "$${1} {token}")
+            - replace_all_patterns(attributes, "value", "(?i)\\b(Basic)\\s+[A-Za-z0-9+/=]{8,}", "$${1} {token}")
+            - replace_all_patterns(attributes, "value", "(?i)\\b(client_secret|password|passwd|secret|api[_-]?key|refresh_token|access_token|id_token|code_verifier|client_assertion)=[^&\\s\"]+", "$${1}={secret}")
+            - replace_all_patterns(attributes, "value", "(?i)(^|[?&])(code)=[^&\\s\"]+", "$${1}$${2}={secret}")
+            - replace_all_patterns(attributes, "value", "(?i)\\b(SESSION|JSESSIONID|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY|AUTH_SESSION_ID)=[^;\\s\"]+", "$${1}={cookie}")
+            - replace_all_patterns(attributes, "value", "(?i)\\b(Set-Cookie|Cookie)(:\\s*)[^\\r\\n\"]+", "$${1}$${2}{cookie}")
+            - replace_all_patterns(attributes, "value", "(?i)\\b(x-api-key)([\\\"']?\\s*:\\s*[\\\"']?)[^\\s,;&\\\"']+", "$${1}$${2}{secret}")
+            - replace_all_patterns(attributes, "value", "eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]*", "{jwt}")
+            - replace_all_patterns(attributes, "value", "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}", "{email}")
+            - replace_all_patterns(attributes, "value", "\\b784-?\\d{4}-?\\d{7}-?\\d\\b", "{national_id}")
+            - replace_all_patterns(attributes, "value", "(?:\\+|\\b00|\\b)971[ -]?5\\d(?:[ -]?\\d){7}\\b", "{phone}")
+            - replace_all_patterns(attributes, "value", "\\b05\\d(?:[ -]?\\d){7}\\b", "{phone}")
+            - replace_all_patterns(attributes, "value", "\\+\\d{1,3}[ -]?\\d(?:[ -]?\\d){6,13}\\b", "{phone}")
+            - replace_all_patterns(attributes, "value", "\\b[A-Z]{2}\\d{2}(?:[ ]?[A-Z0-9]){11,30}\\b", "{iban}")
+            - replace_all_patterns(attributes, "value", "(?i)\\b[a-z]{2}\\d{2}(?:[a-z0-9]{11}|[a-z0-9]{13,27}|[a-z0-9]{29,30})\\b", "{iban}")
+            - replace_all_patterns(attributes, "value", "\\b[3-6]\\d{3}(?:[ -]?\\d{4}){2}[ -]?\\d{1,7}\\b", "{pan}")
+            - replace_all_patterns(attributes, "value", "\\b3[47]\\d{2}[ -]?\\d{6}[ -]?\\d{5}\\b", "{pan}")
+            - replace_all_patterns(attributes, "value", "\\bCUST-[0-9A-Fa-f]{8}\\b", "{customer_id}")
+            - replace_all_patterns(attributes, "value", "\\b([0-9A-Fa-f]{8})_u_([0-9A-Fa-f]{4})_u_([0-9A-Fa-f]{4})_u_([0-9A-Fa-f]{4})_u_([0-9A-Fa-f]{12})\\b", "$${1}-$${2}-$${3}-$${4}-$${5}")
+        - context: scope
+          statements: *resource_scope_value_masks
+      metric_statements:
+        # resource_to_telemetry_conversion turns resource attributes into Prometheus
+        # labels: only this allow-list survives
+        - context: resource
+          statements:
+            - keep_matching_keys(attributes, "^(service\\..+|deployment\\.environment(\\.name)?|k8s\\..+|fintechbankx\\..+|telemetry\\..+|host\\.name|cloud\\..+|os\\..+|process\\.runtime\\..+)$")
+        # identifier keys on datapoints
+        - context: datapoint
+          statements:
+            - delete_matching_keys(attributes, "(?i)^(enduser\\..+|customer[._]?id|account[._]?(id|number)|iban|email|phone(_?number)?|mobile|url\\.(path|full|query)|http\\.(target|url))$")
+      log_statements:
+        # identifier-bearing resource attributes
+        - context: resource
+          statements:
+            - delete_matching_keys(attributes, "(?i)^(enduser\\..+|customer[._]?id|account[._]?(id|number)|iban|email|phone(_?number)?|mobile)$")
+        - context: log
+          statements:
+            # string bodies (pod log lines, Envoy JSON access logs)
+            - replace_pattern(body, "(?i)\\b(Bearer|DPoP)\\s+[A-Za-z0-9._~+/=-]+", "$${1} {token}") where IsString(body)
+            - replace_pattern(body, "(?i)\\b(Basic)\\s+[A-Za-z0-9+/=]{8,}", "$${1} {token}") where IsString(body)
+            - replace_pattern(body, "(?i)\\b(client_secret|password|passwd|secret|api[_-]?key|refresh_token|access_token|id_token|code_verifier|client_assertion)=[^&\\s\"]+", "$${1}={secret}") where IsString(body)
+            - replace_pattern(body, "(?i)(^|[?&])(code)=[^&\\s\"]+", "$${1}$${2}={secret}") where IsString(body)
+            - replace_pattern(body, "(?i)\\b(SESSION|JSESSIONID|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY|AUTH_SESSION_ID)=[^;\\s\"]+", "$${1}={cookie}") where IsString(body)
+            - replace_pattern(body, "(?i)\\b(Set-Cookie|Cookie)(:\\s*)[^\\r\\n\"]+", "$${1}$${2}{cookie}") where IsString(body)
+            - replace_pattern(body, "(?i)\\b(x-api-key)([\\\"']?\\s*:\\s*[\\\"']?)[^\\s,;&\\\"']+", "$${1}$${2}{secret}") where IsString(body)
+            - replace_pattern(body, "eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]*", "{jwt}") where IsString(body)
+            - replace_pattern(body, "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}", "{email}") where IsString(body)
+            # Keycloak admin events: username and name values in the user representation
+            # (JSON console line, representation quotes escaped as \\\"); the key stays so the
+            # admin-event alert still sees which fields were written
+            - replace_pattern(body, "(\\\\{3}\"(?:username|userName|firstName|lastName)\\\\{3}\":\\s*\\\\{3}\")(?:[^\\\\\"]|\\\\+[^\\\\\"]|\\\\{4,}\")*(\\\\{3}\")", "$${1}{name}$${2}") where IsString(body) and IsMatch(body, "org\\.keycloak\\.events")
+            # Keycloak user events (LOGIN, LOGIN_ERROR, UPDATE_PROFILE, IMPERSONATE, ...): username,
+            # name and impersonator (the staff username) details are jboss-logging key="value"
+            # pairs, quotes escaped once (\") in the JSON console line; details such as
+            # auth_method and impersonator_realm stay readable
+            - replace_pattern(body, "(?i)(\\b(?:(?:previous_|updated_)?(?:user_?name|first_?name|last_?name)|identity_provider_identity|impersonator)=\\\\\")(?:[^\\\\\"]|\\\\+[^\\\\\"]|\\\\{2,}\")*(\\\\\")", "$${1}{name}$${2}") where IsString(body) and IsMatch(body, "org\\.keycloak\\.events")
+            - replace_pattern(body, "\\b784-?\\d{4}-?\\d{7}-?\\d\\b", "{national_id}") where IsString(body)
+            - replace_pattern(body, "(?:\\+|\\b00|\\b)971[ -]?5\\d(?:[ -]?\\d){7}\\b", "{phone}") where IsString(body)
+            - replace_pattern(body, "\\b05\\d(?:[ -]?\\d){7}\\b", "{phone}") where IsString(body)
+            - replace_pattern(body, "\\+\\d{1,3}[ -]?\\d(?:[ -]?\\d){6,13}\\b", "{phone}") where IsString(body)
+            - replace_pattern(body, "\\b[A-Z]{2}\\d{2}(?:[ ]?[A-Z0-9]){11,30}\\b", "{iban}") where IsString(body)
+            - replace_pattern(body, "(?i)\\b[a-z]{2}\\d{2}(?:[a-z0-9]{11}|[a-z0-9]{13,27}|[a-z0-9]{29,30})\\b", "{iban}") where IsString(body)
+            - replace_pattern(body, "\\b[3-6]\\d{3}(?:[ -]?\\d{4}){2}[ -]?\\d{1,7}\\b", "{pan}") where IsString(body)
+            - replace_pattern(body, "\\b3[47]\\d{2}[ -]?\\d{6}[ -]?\\d{5}\\b", "{pan}") where IsString(body)
+            - replace_pattern(body, "\\bCUST-[0-9A-Fa-f]{8}\\b", "{customer_id}") where IsString(body)
+            # UUIDs only as path segments: key=value correlation ids such as
+            # x-fapi-interaction-id stay readable
+            - replace_pattern(body, "(?i)/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\b", "/{uuid}") where IsString(body)
+            - replace_pattern(body, "/\\d{3,}\\b", "/{id}") where IsString(body)
+            # query strings (also URL-encoded values such as %40 and %2B)
+            - replace_pattern(body, "\\?[^\"\\s]+", "?{query}") where IsString(body)
+            # client addresses in Envoy JSON access logs
+            - replace_pattern(body, "(\"x_forwarded_for\"\\s*:\\s*\")[^\"]*", "$${1}{ip}") where IsString(body)
+            - replace_pattern(body, "(\"downstream_remote_address\"\\s*:\\s*\")[^\"]*", "$${1}{ip}") where IsString(body)
+            # map bodies: flattened first (nested maps become dotted keys, arrays
+            # indexed keys). flatten never descends into an array (its depth argument
+            # only limits map nesting), so each pass opens one more level of arrays:
+            # six passes open maps nested in up to five levels of arrays
+            - flatten(body) where IsMap(body)
+            - flatten(body) where IsMap(body)
+            - flatten(body) where IsMap(body)
+            - flatten(body) where IsMap(body)
+            - flatten(body) where IsMap(body)
+            - flatten(body) where IsMap(body)
+            # integers of 12 or more digits (a card number, Emirates ID or 971 mobile
+            # logged as a JSON number) become strings for the patterns below: quoted in
+            # the body's JSON text, which is parsed back only when it holds such a value;
+            # other numbers then come back as doubles (exact up to 2^53)
+            - set(cache["json"], String(body)) where IsMap(body)
+            - replace_pattern(cache["json"], "([^\\\\:](?:\\\\\\\\)*\":)(-?\\d{12,})([,}\\]])", "$${1}\"$${2}\"$${3}")
+            - set(body, ParseJSON(cache["json"])) where IsMap(body) and IsMatch(cache["json"], "\":\"-?\\d{12,}\"[,}\\]]")
+            - replace_all_patterns(body, "value", "(?i)\\b(Bearer|DPoP)\\s+[A-Za-z0-9._~+/=-]+", "$${1} {token}") where IsMap(body)
+            - replace_all_patterns(body, "value", "(?i)\\b(Basic)\\s+[A-Za-z0-9+/=]{8,}", "$${1} {token}") where IsMap(body)
+            - replace_all_patterns(body, "value", "(?i)\\b(client_secret|password|passwd|secret|api[_-]?key|refresh_token|access_token|id_token|code_verifier|client_assertion)=[^&\\s\"]+", "$${1}={secret}") where IsMap(body)
+            - replace_all_patterns(body, "value", "(?i)(^|[?&])(code)=[^&\\s\"]+", "$${1}$${2}={secret}") where IsMap(body)
+            - replace_all_patterns(body, "value", "(?i)\\b(SESSION|JSESSIONID|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY|AUTH_SESSION_ID)=[^;\\s\"]+", "$${1}={cookie}") where IsMap(body)
+            - replace_all_patterns(body, "value", "(?i)\\b(Set-Cookie|Cookie)(:\\s*)[^\\r\\n\"]+", "$${1}$${2}{cookie}") where IsMap(body)
+            - replace_all_patterns(body, "value", "(?i)\\b(x-api-key)([\\\"']?\\s*:\\s*[\\\"']?)[^\\s,;&\\\"']+", "$${1}$${2}{secret}") where IsMap(body)
+            - replace_all_patterns(body, "value", "eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]*", "{jwt}") where IsMap(body)
+            - replace_all_patterns(body, "value", "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}", "{email}") where IsMap(body)
+            - replace_all_patterns(body, "value", "(\\\\\"(?:username|userName|firstName|lastName)\\\\\":\\s*\\\\\")(?:[^\\\\\"]|\\\\+[^\\\\\"]|\\\\{2,}\")*(\\\\\")", "$${1}{name}$${2}") where IsMap(body) and body["loggerName"] == "org.keycloak.events"
+            - replace_all_patterns(body, "value", "(?i)(\\b(?:(?:previous_|updated_)?(?:user_?name|first_?name|last_?name)|identity_provider_identity|impersonator)=\")(?:[^\\\\\"]|\\\\.)*(\")", "$${1}{name}$${2}") where IsMap(body) and body["loggerName"] == "org.keycloak.events"
+            - replace_all_patterns(body, "value", "\\b784-?\\d{4}-?\\d{7}-?\\d\\b", "{national_id}") where IsMap(body)
+            - replace_all_patterns(body, "value", "(?:\\+|\\b00|\\b)971[ -]?5\\d(?:[ -]?\\d){7}\\b", "{phone}") where IsMap(body)
+            - replace_all_patterns(body, "value", "\\b05\\d(?:[ -]?\\d){7}\\b", "{phone}") where IsMap(body)
+            - replace_all_patterns(body, "value", "\\+\\d{1,3}[ -]?\\d(?:[ -]?\\d){6,13}\\b", "{phone}") where IsMap(body)
+            - replace_all_patterns(body, "value", "\\b[A-Z]{2}\\d{2}(?:[ ]?[A-Z0-9]){11,30}\\b", "{iban}") where IsMap(body)
+            - replace_all_patterns(body, "value", "(?i)\\b[a-z]{2}\\d{2}(?:[a-z0-9]{11}|[a-z0-9]{13,27}|[a-z0-9]{29,30})\\b", "{iban}") where IsMap(body)
+            - replace_all_patterns(body, "value", "\\b[3-6]\\d{3}(?:[ -]?\\d{4}){2}[ -]?\\d{1,7}\\b", "{pan}") where IsMap(body)
+            - replace_all_patterns(body, "value", "\\b3[47]\\d{2}[ -]?\\d{6}[ -]?\\d{5}\\b", "{pan}") where IsMap(body)
+            - replace_all_patterns(body, "value", "\\bCUST-[0-9A-Fa-f]{8}\\b", "{customer_id}") where IsMap(body)
+            # every log attribute value
+            - replace_all_patterns(attributes, "value", "(?i)\\b(Bearer|DPoP)\\s+[A-Za-z0-9._~+/=-]+", "$${1} {token}")
+            - replace_all_patterns(attributes, "value", "(?i)\\b(Basic)\\s+[A-Za-z0-9+/=]{8,}", "$${1} {token}")
+            - replace_all_patterns(attributes, "value", "(?i)\\b(client_secret|password|passwd|secret|api[_-]?key|refresh_token|access_token|id_token|code_verifier|client_assertion)=[^&\\s\"]+", "$${1}={secret}")
+            - replace_all_patterns(attributes, "value", "(?i)(^|[?&])(code)=[^&\\s\"]+", "$${1}$${2}={secret}")
+            - replace_all_patterns(attributes, "value", "(?i)\\b(SESSION|JSESSIONID|KEYCLOAK_SESSION|KEYCLOAK_IDENTITY|AUTH_SESSION_ID)=[^;\\s\"]+", "$${1}={cookie}")
+            - replace_all_patterns(attributes, "value", "(?i)\\b(Set-Cookie|Cookie)(:\\s*)[^\\r\\n\"]+", "$${1}$${2}{cookie}")
+            - replace_all_patterns(attributes, "value", "(?i)\\b(x-api-key)([\\\"']?\\s*:\\s*[\\\"']?)[^\\s,;&\\\"']+", "$${1}$${2}{secret}")
+            - replace_all_patterns(attributes, "value", "eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]*", "{jwt}")
+            - replace_all_patterns(attributes, "value", "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}", "{email}")
+            - replace_all_patterns(attributes, "value", "\\b784-?\\d{4}-?\\d{7}-?\\d\\b", "{national_id}")
+            - replace_all_patterns(attributes, "value", "(?:\\+|\\b00|\\b)971[ -]?5\\d(?:[ -]?\\d){7}\\b", "{phone}")
+            - replace_all_patterns(attributes, "value", "\\b05\\d(?:[ -]?\\d){7}\\b", "{phone}")
+            - replace_all_patterns(attributes, "value", "\\+\\d{1,3}[ -]?\\d(?:[ -]?\\d){6,13}\\b", "{phone}")
+            - replace_all_patterns(attributes, "value", "\\b[A-Z]{2}\\d{2}(?:[ ]?[A-Z0-9]){11,30}\\b", "{iban}")
+            - replace_all_patterns(attributes, "value", "(?i)\\b[a-z]{2}\\d{2}(?:[a-z0-9]{11}|[a-z0-9]{13,27}|[a-z0-9]{29,30})\\b", "{iban}")
+            - replace_all_patterns(attributes, "value", "\\b[3-6]\\d{3}(?:[ -]?\\d{4}){2}[ -]?\\d{1,7}\\b", "{pan}")
+            - replace_all_patterns(attributes, "value", "\\b3[47]\\d{2}[ -]?\\d{6}[ -]?\\d{5}\\b", "{pan}")
+            - replace_all_patterns(attributes, "value", "\\bCUST-[0-9A-Fa-f]{8}\\b", "{customer_id}")
+        # resource attribute values left after the key deletion above, and
+        # instrumentation-scope attribute values: the list anchored in trace_statements
+        # (UUIDs kept whole)
+        - context: resource
+          statements: *resource_scope_value_masks
+        - context: scope
+          statements: *resource_scope_value_masks
+    # Drop probe and scrape spans before they cost anything.
+    filter/noise:
+      error_mode: ignore
+      traces:
+        span:
+          - 'IsMatch(attributes["url.path"], "^/actuator/.*")'
+          - 'IsMatch(attributes["http.target"], "^/actuator/.*")'
+    resource/cluster:
+      attributes:
+        - key: k8s.cluster.name
+          value: ${env:K8S_CLUSTER_NAME}
+          action: upsert
+    batch:
+      send_batch_size: 1024
+      timeout: 2s
+  exporters:
+    debug: null
+    loadbalancing/traces:
+      routing_key: traceID
+      protocol:
+        otlp:
+          tls:
+            # Transport security comes from the mesh (STRICT mTLS between sidecars).
+            insecure: true
+          sending_queue:
+            enabled: true
+            queue_size: 5000
+          retry_on_failure:
+            enabled: true
+      resolver:
+        dns:
+          hostname: otel-gateway.observability.svc.cluster.local
+          port: "4317"
+    otlp/gateway:
+      endpoint: dns:///otel-gateway.observability.svc.cluster.local:4317
+      balancer_name: round_robin
+      tls:
+        insecure: true
+      sending_queue:
+        enabled: true
+        queue_size: 5000
+      retry_on_failure:
+        enabled: true
+  extensions:
+    health_check:
+      endpoint: ${env:MY_POD_IP}:13133
+  service:
+    telemetry:
+      metrics:
+        address: ${env:MY_POD_IP}:8888
+    extensions: [health_check]
+    pipelines:
+      traces:
+        receivers: [otlp]
+        processors: [memory_limiter, filter/noise, k8sattributes, attributes/privacy, transform/privacy, resource/cluster, batch]
+        exporters: [loadbalancing/traces]
+      metrics:
+        receivers: [otlp]
+        processors: [memory_limiter, k8sattributes, resource/cluster, transform/privacy, batch]
+        exporters: [otlp/gateway]
+      logs:
+        receivers: [otlp, filelog]
+        processors: [memory_limiter, k8sattributes, attributes/privacy, transform/privacy, resource/cluster, batch]
+        exporters: [otlp/gateway]

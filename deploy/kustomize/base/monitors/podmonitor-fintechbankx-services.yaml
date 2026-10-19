@@ -1,0 +1,57 @@
+# Onboarding convention for every FinTechBankX service: a pod carrying the label
+# fintechbankx.io/service-id is scraped automatically, in any namespace.
+# Nothing to add in the service repo beyond what its chart already does:
+#   pod label  fintechbankx.io/service-id: svc-<ctx>-<cap>
+#   annotations prometheus.io/scrape "true", prometheus.io/port "8081",
+#               prometheus.io/path /actuator/prometheus
+# Istio rewrites those annotations so the sidecar agent serves merged metrics
+# (app + Envoy) on port 15020 /stats/prometheus, outside mTLS interception.
+# The mesh repo allows this scrape for SA observability/prometheus.
+# Never add a target label squad: services set it themselves (metric tag) and
+# alerts route on it (scripts/validate/scrape_labels_check.py).
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: fintechbankx-services
+  labels:
+    app.kubernetes.io/part-of: fintechbankx-observability
+spec:
+  namespaceSelector:
+    any: true
+  selector:
+    matchExpressions:
+      - key: fintechbankx.io/service-id
+        operator: Exists
+  podTargetLabels:
+    - app.kubernetes.io/part-of
+  podMetricsEndpoints:
+    # Select the sidecar by its declared port (http-envoy-prom, 15090; 15020 is
+    # not declared on the container) and point the target at 15020: one target per pod.
+    - port: http-envoy-prom
+      path: /stats/prometheus
+      scheme: http
+      interval: 30s
+      scrapeTimeout: 10s
+      relabelings:
+        - sourceLabels: [__meta_kubernetes_pod_ip]
+          regex: (.+)
+          replacement: "$1:15020"
+          targetLabel: __address__
+        - sourceLabels: [__meta_kubernetes_pod_label_fintechbankx_io_service_id]
+          targetLabel: service_id
+        - sourceLabels: [__meta_kubernetes_pod_label_app_kubernetes_io_name]
+          targetLabel: app
+        - sourceLabels: [__meta_kubernetes_pod_label_version]
+          targetLabel: version
+      metricRelabelings:
+        # Services also tag metrics app=<service account> (Micrometer common
+        # tag, the same value as the target label app above). honorLabels stays
+        # false so a pod cannot override app, service_id or namespace; the
+        # scraped duplicate Prometheus renames to exported_app is dropped.
+        - regex: exported_app
+          action: labeldrop
+        # Envoy cluster/listener internals are high-cardinality; keep what
+        # dashboards and rules use.
+        - sourceLabels: [__name__]
+          regex: "envoy_(cluster|cluster_manager|listener_manager|http|server|tcp|wasm)_.+"
+          action: drop

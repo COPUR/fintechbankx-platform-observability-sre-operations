@@ -1,0 +1,52 @@
+# SLO definition for svc-cmp-evidence (Sloth prometheus/v1 spec).
+# Generated rules: prometheus/rules/generated/slo-svc-cmp-evidence.rules.yml (scripts/rules/generate.sh).
+# Latency threshold 1.073741824s is an existing Micrometer default histogram bucket
+# (about 1s); switch to an exact SLO bucket once the service publishes
+# management.metrics.distribution.slo.http.server.requests.
+version: "prometheus/v1"
+service: "svc-cmp-evidence"
+labels:
+  service_id: svc-cmp-evidence
+  namespace: compliance
+  owner: compliance-squad
+slos:
+  - name: "requests-availability"
+    objective: 99.9
+    description: "99.9% of API requests (excluding actuator) return a non-5xx response over 30 days."
+    sli:
+      events:
+        error_query: sum(rate(http_server_requests_seconds_count{service_id="svc-cmp-evidence",uri!~"/actuator.*",status=~"5.."}[{{.window}}]))
+        total_query: sum(rate(http_server_requests_seconds_count{service_id="svc-cmp-evidence",uri!~"/actuator.*"}[{{.window}}]))
+    alerting:
+      name: SLOAvailabilityBudgetBurn
+      labels:
+        category: availability
+      annotations:
+        summary: "svc-cmp-evidence is burning its availability error budget too fast."
+        runbook_url: "https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/SLOAvailabilityBudgetBurn.md"
+      page_alert:
+        labels:
+          severity: critical
+      ticket_alert:
+        labels:
+          severity: warning
+  - name: "requests-latency"
+    objective: 99
+    description: "99% of API requests (excluding actuator) complete within 1.073741824s (p99 target, about 1s) over 30 days."
+    sli:
+      events:
+        error_query: (sum(rate(http_server_requests_seconds_count{service_id="svc-cmp-evidence",uri!~"/actuator.*"}[{{.window}}])) - sum(rate(http_server_requests_seconds_bucket{service_id="svc-cmp-evidence",uri!~"/actuator.*",le="1.073741824"}[{{.window}}])))
+        total_query: sum(rate(http_server_requests_seconds_count{service_id="svc-cmp-evidence",uri!~"/actuator.*"}[{{.window}}]))
+    alerting:
+      name: SLOLatencyBudgetBurn
+      labels:
+        category: latency
+      annotations:
+        summary: "svc-cmp-evidence is burning its latency error budget too fast (p99 above 1s)."
+        runbook_url: "https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/SLOLatencyBudgetBurn.md"
+      page_alert:
+        labels:
+          severity: critical
+      ticket_alert:
+        labels:
+          severity: warning

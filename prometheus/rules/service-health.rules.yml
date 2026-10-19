@@ -1,0 +1,42 @@
+# Availability of the service instances. Business-level availability is covered
+# by the SLO burn alerts in generated/slo-*.rules.yml.
+#
+# Service pods are scraped through Istio merged metrics (sidecar agent port
+# 15020, /stats/prometheus), which merges the app's /actuator/prometheus (8081)
+# with Envoy stats. The target stays up while the app endpoint fails, so "the
+# app answered" is the presence of a Micrometer series (process_uptime_seconds),
+# and "the service is down" comes from kube-state-metrics readiness.
+groups:
+  - name: fintechbankx-service-health
+    rules:
+      - record: service_id:kube_pod_ready:sum
+        expr: |
+          label_replace(
+            sum by (namespace, label_fintechbankx_io_service_id) (
+              kube_pod_status_ready{condition="true"}
+              * on (namespace, pod) group_left (label_fintechbankx_io_service_id)
+              kube_pod_labels{label_fintechbankx_io_service_id!=""}
+            ),
+            "service_id", "$1", "label_fintechbankx_io_service_id", "(.+)"
+          )
+      - alert: ServiceInstanceScrapeFailing
+        expr: |
+          (up{service_id!=""} == 0)
+          or
+          (up{service_id!=""} unless on (namespace, pod) process_uptime_seconds{service_id!=""})
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.service_id }} pod {{ $labels.pod }} exposes no application metrics."
+          description: "Either the merged-metrics target (port 15020) of {{ $labels.namespace }}/{{ $labels.pod }} is down, or the sidecar cannot read /actuator/prometheus on 8081 (app not started, wrong prometheus.io annotations)."
+          runbook_url: "https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/ServiceInstanceScrapeFailing.md"
+      - alert: ServiceAllInstancesDown
+        expr: service_id:kube_pod_ready:sum == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "No ready instance of {{ $labels.service_id }}."
+          description: "Every pod labelled fintechbankx.io/service-id={{ $labels.service_id }} in {{ $labels.namespace }} is not ready."
+          runbook_url: "https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/ServiceAllInstancesDown.md"

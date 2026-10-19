@@ -1,0 +1,63 @@
+# Platform resources applied after the Helm releases (they need the
+# monitoring.coreos.com CRDs installed by kube-prometheus-stack):
+# monitors, PrometheusRules, Loki rules, Grafana dashboards, YACE.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: observability
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: fintechbankx-observability
+    includeSelectors: false
+resources:
+  - monitors/podmonitor-fintechbankx-services.yaml
+  - monitors/podmonitor-istio-sidecars.yaml
+  - monitors/podmonitor-observability-stack.yaml
+  - monitors/servicemonitor-istiod.yaml
+  - prometheus-rules/fbx-service-red.yaml
+  - prometheus-rules/fbx-service-health.yaml
+  - prometheus-rules/fbx-jvm-hikari.yaml
+  - prometheus-rules/fbx-kafka-outbox.yaml
+  - prometheus-rules/fbx-aws-managed-services.yaml
+  - prometheus-rules/fbx-mesh.yaml
+  - prometheus-rules/fbx-observability-pipeline.yaml
+  - prometheus-rules/fbx-lending-credit-reservations.yaml
+  - prometheus-rules/fbx-open-data-products.yaml
+  - prometheus-rules/fbx-slo-svc-ln-loan-lifecycle.yaml
+  - prometheus-rules/fbx-slo-svc-pay-initiation-settlement.yaml
+  - prometheus-rules/fbx-slo-svc-cus-profile-kyc.yaml
+  - prometheus-rules/fbx-slo-svc-rsk-decisioning.yaml
+  - prometheus-rules/fbx-slo-svc-cmp-evidence.yaml
+  - prometheus-rules/fbx-slo-svc-acc-accounts-ledger.yaml
+  - yace/yace.yaml
+generatorOptions:
+  disableNameSuffixHash: true
+configMapGenerator:
+  - name: yace-config
+    files:
+      - config.yml=yace/config.yml
+  # Loki alerting rules; the Loki rules sidecar loads ConfigMaps with label loki_rule.
+  - name: loki-rules-identity-admin-events
+    files:
+      - loki-rules/identity-admin-events.yaml
+    options:
+      labels:
+        loki_rule: "1"
+  - name: grafana-dashboards-platform
+    files:
+      - grafana-dashboards/service-red.json
+      - grafana-dashboards/kafka-outbox.json
+      - grafana-dashboards/slo-burn.json
+      - grafana-dashboards/mesh.json
+    options:
+      labels:
+        grafana_dashboard: "1"
+      annotations:
+        grafana_folder: FinTechBankX
+  - name: grafana-dashboards-legacy
+    files:
+      - grafana-dashboards/legacy-open-finance-unified.json
+    options:
+      labels:
+        grafana_dashboard: "1"
+      annotations:
+        grafana_folder: Legacy

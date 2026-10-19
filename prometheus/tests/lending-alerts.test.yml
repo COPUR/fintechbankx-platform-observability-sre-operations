@@ -1,0 +1,167 @@
+# Unit tests for the lending squad's credit-reservation alerts
+# (prometheus/rules/lending-credit-reservations.rules.yml).
+rule_files:
+  - ../rules/lending-credit-reservations.rules.yml
+evaluation_interval: 1m
+
+tests:
+  - name: a credit reservation needing an operator warns the lending squad once
+    interval: 1m
+    input_series:
+      # Two pods export the same database-backed gauge: one alert, value not doubled.
+      - series: 'loan_credit_reservations_operator{namespace="lending",squad="lending",service="svc-ln-loan-lifecycle",service_id="svc-ln-loan-lifecycle",app="loan-lifecycle-service",pod="l-1",reason="release_exceeds_reservation"}'
+        values: '0 0 0 1 1 1 1 1 2 2 2 0 0'
+      - series: 'loan_credit_reservations_operator{namespace="lending",squad="lending",service="svc-ln-loan-lifecycle",service_id="svc-ln-loan-lifecycle",app="loan-lifecycle-service",pod="l-2",reason="release_exceeds_reservation"}'
+        values: '0 0 0 1 1 1 1 1 2 2 2 0 0'
+      # Without the pod's service id label the series is not evaluated (like every per-service rule).
+      - series: 'loan_credit_reservations_operator{namespace="lending",pod="x-1",reason="release_exceeds_reservation"}'
+        values: '5x12'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: LoanCreditReservationOperatorAttention
+        exp_alerts: []
+      - eval_time: 4m
+        alertname: LoanCreditReservationOperatorAttention
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              squad: lending
+              namespace: lending
+              service_id: svc-ln-loan-lifecycle
+              reason: release_exceeds_reservation
+            exp_annotations:
+              summary: svc-ln-loan-lifecycle (squad lending) has 1 credit reservation(s) waiting for an operator, reason release_exceeds_reservation.
+              description: The loan service could not settle these reservations with the customer service on its own (release_exceeds_reservation - a release asked for more than was reserved). Customer credit may be held or freed wrongly until an operator reconciles them.
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/LoanCreditReservationOperatorAttention.md
+      # a second reservation needs the operator: same alert, new value
+      - eval_time: 10m
+        alertname: LoanCreditReservationOperatorAttention
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              squad: lending
+              namespace: lending
+              service_id: svc-ln-loan-lifecycle
+              reason: release_exceeds_reservation
+            exp_annotations:
+              summary: svc-ln-loan-lifecycle (squad lending) has 2 credit reservation(s) waiting for an operator, reason release_exceeds_reservation.
+              description: The loan service could not settle these reservations with the customer service on its own (release_exceeds_reservation - a release asked for more than was reserved). Customer credit may be held or freed wrongly until an operator reconciles them.
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/LoanCreditReservationOperatorAttention.md
+      # the operator reconciled them
+      - eval_time: 12m
+        alertname: LoanCreditReservationOperatorAttention
+        exp_alerts: []
+
+  - name: a credit reservation needing an operator without a squad tag is routed by the namespace
+    interval: 1m
+    input_series:
+      - series: 'loan_credit_reservations_operator{namespace="lending",service_id="svc-ln-loan-lifecycle",pod="l-1",reason="release_exceeds_reservation"}'
+        values: '0 0 0 0 0 2 2 2 2 2 2 2 2'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: LoanCreditReservationOperatorAttention
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: LoanCreditReservationOperatorAttention
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              squad: lending
+              namespace: lending
+              service_id: svc-ln-loan-lifecycle
+              reason: release_exceeds_reservation
+            exp_annotations:
+              summary: svc-ln-loan-lifecycle (squad lending) has 2 credit reservation(s) waiting for an operator, reason release_exceeds_reservation.
+              description: The loan service could not settle these reservations with the customer service on its own (release_exceeds_reservation - a release asked for more than was reserved). Customer credit may be held or freed wrongly until an operator reconciles them.
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/LoanCreditReservationOperatorAttention.md
+
+  - name: credit reservations pending for 10 minutes warn the lending squad; a gap restarts the clock
+    interval: 1m
+    input_series:
+      # pending at minutes 2-4, none at 5, pending again from 6
+      - series: 'loan_credit_reservations_pending{namespace="lending",squad="lending",service="svc-ln-loan-lifecycle",service_id="svc-ln-loan-lifecycle",pod="l-1"}'
+        values: '0 0 1 1 1 0 1 2 3 3 3 3 3 3 3 3 3 3 3 3 3'
+      - series: 'loan_credit_reservations_pending{namespace="lending",squad="lending",service="svc-ln-loan-lifecycle",service_id="svc-ln-loan-lifecycle",pod="l-2"}'
+        values: '0 0 1 1 1 0 1 2 3 3 3 3 3 3 3 3 3 3 3 3 3'
+    alert_rule_test:
+      - eval_time: 13m
+        alertname: LoanCreditReservationsPendingTooLong
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: LoanCreditReservationsPendingTooLong
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: LoanCreditReservationsPendingTooLong
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              squad: lending
+              namespace: lending
+              service_id: svc-ln-loan-lifecycle
+            exp_annotations:
+              summary: svc-ln-loan-lifecycle (squad lending) has had credit reservations pending with the customer service for 10 minutes or more (3 now).
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/LoanCreditReservationsPendingTooLong.md
+
+  - name: the loan service exports outbox metrics but no reservation gauge for an hour
+    interval: 1m
+    input_series:
+      - series: 'outbox_oldest_pending_age_seconds{namespace="lending",squad="lending",service="svc-ln-loan-lifecycle",service_id="svc-ln-loan-lifecycle",pod="l-1"}'
+        values: '0x80'
+      # other relays are not asked for loan gauges
+      - series: 'outbox_oldest_pending_age_seconds{namespace="payments",squad="payments",service_id="svc-pay-initiation-settlement",pod="p-1"}'
+        values: '0x80'
+    alert_rule_test:
+      - eval_time: 59m
+        alertname: LoanCreditReservationSignalMissing
+        exp_alerts: []
+      - eval_time: 61m
+        alertname: LoanCreditReservationSignalMissing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              squad: lending
+              namespace: lending
+              service_id: svc-ln-loan-lifecycle
+            exp_annotations:
+              summary: svc-ln-loan-lifecycle (squad lending) exports outbox metrics but neither loan_credit_reservations_pending nor loan_credit_reservations_operator; a stuck or unsettled credit reservation would not alert.
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/LoanCreditReservationSignalMissing.md
+
+  - name: either reservation gauge is enough; no squad tag routes by namespace
+    interval: 1m
+    input_series:
+      - series: 'outbox_oldest_pending_age_seconds{namespace="lending",service_id="svc-ln-loan-lifecycle",pod="l-1"}'
+        values: '0x80'
+      - series: 'loan_credit_reservations_operator{namespace="lending",service_id="svc-ln-loan-lifecycle",pod="l-1",reason="release_exceeds_reservation"}'
+        values: '0x80'
+      # a second pod exporting outbox metrics without the gauges (old image during a rollout): the
+      # service has the signal, so nothing is missing
+      - series: 'outbox_oldest_pending_age_seconds{namespace="lending",service_id="svc-ln-loan-lifecycle",pod="l-2"}'
+        values: '0x80'
+    alert_rule_test:
+      - eval_time: 75m
+        alertname: LoanCreditReservationSignalMissing
+        exp_alerts: []
+
+  - name: the signal goes missing after a release and comes back
+    interval: 1m
+    input_series:
+      - series: 'outbox_oldest_pending_age_seconds{namespace="lending",service_id="svc-ln-loan-lifecycle",pod="l-1"}'
+        values: '0x150'
+      # pending gauge exported for 10 minutes, then gone (renamed in a release)
+      - series: 'loan_credit_reservations_pending{namespace="lending",service_id="svc-ln-loan-lifecycle",pod="l-1"}'
+        values: '0x10'
+    alert_rule_test:
+      - eval_time: 70m
+        alertname: LoanCreditReservationSignalMissing
+        exp_alerts: []
+      - eval_time: 80m
+        alertname: LoanCreditReservationSignalMissing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              squad: lending
+              namespace: lending
+              service_id: svc-ln-loan-lifecycle
+            exp_annotations:
+              summary: svc-ln-loan-lifecycle (squad lending) exports outbox metrics but neither loan_credit_reservations_pending nor loan_credit_reservations_operator; a stuck or unsettled credit reservation would not alert.
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/LoanCreditReservationSignalMissing.md

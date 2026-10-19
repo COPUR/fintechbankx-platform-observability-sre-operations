@@ -1,0 +1,718 @@
+# Unit tests for the Open Data squad's products history-guard check alerts
+# (prometheus/rules/open-data-products.rules.yml). Input series are shaped like
+# kube-state-metrics v2 job metrics: kube_job_status_failed carries one series
+# per failure reason once the Job has failed (1 for the reason that applies),
+# and a single reason-less 0 series while no pod has failed, even when the Job
+# already carries a Failed condition (kube-state-metrics v2.13 job.go reads the
+# conditions only when status.failed > 0). kube_job_failed{condition} carries
+# one series per condition status (true, false, unknown) once the Job has a
+# Failed condition.
+rule_files:
+  - ../rules/open-data-products.rules.yml
+evaluation_interval: 1m
+
+tests:
+  - name: a failed Job of the 15-minute verify CronJob pages the Open Data squad
+    interval: 1m
+    input_series:
+      # scheduled Job <cronjob>-<scheduled minutes>, failed at minute 2
+      - series: 'kube_job_status_failed{namespace="open-finance",job_name="open-products-catalog-service-history-guard-check-29123456",reason="BackoffLimitExceeded",job="kube-state-metrics",instance="ksm-1"}'
+        values: '_ _ 1x10'
+      - series: 'kube_job_status_failed{namespace="open-finance",job_name="open-products-catalog-service-history-guard-check-29123456",reason="DeadlineExceeded",job="kube-state-metrics",instance="ksm-1"}'
+        values: '_ _ 0x10'
+      - series: 'kube_job_status_failed{namespace="open-finance",job_name="open-products-catalog-service-history-guard-check-29123456",reason="Evicted",job="kube-state-metrics",instance="ksm-1"}'
+        values: '_ _ 0x10'
+      - series: 'kube_job_owner{namespace="open-finance",job_name="open-products-catalog-service-history-guard-check-29123456",owner_kind="CronJob",owner_name="open-products-catalog-service-history-guard-check",owner_is_controller="true",job="kube-state-metrics",instance="ksm-1"}'
+        values: '1x12'
+      # a hand-run Job (kubectl create job --from=cronjob/...): any name, same owner
+      - series: 'kube_job_status_failed{namespace="open-finance",job_name="history-guard-manual-1",reason="DeadlineExceeded",job="kube-state-metrics",instance="ksm-1"}'
+        values: '_x5 1x6'
+      - series: 'kube_job_owner{namespace="open-finance",job_name="history-guard-manual-1",owner_kind="CronJob",owner_name="open-products-catalog-service-history-guard-check",owner_is_controller="true",job="kube-state-metrics",instance="ksm-1"}'
+        values: '_x5 1x6'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: OpenProductsHistoryGuardCheckFailed
+        exp_alerts: []
+      - eval_time: 2m
+        alertname: OpenProductsHistoryGuardCheckFailed
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              squad: open-data
+              service_id: svc-of-open-products-catalog
+              namespace: open-finance
+              job_name: open-products-catalog-service-history-guard-check-29123456
+              reason: BackoffLimitExceeded
+            exp_annotations:
+              summary: 'History-guard check Job open-products-catalog-service-history-guard-check-29123456 failed in open-finance (BackoffLimitExceeded): the open-products-catalog history guard may not be armed and intact, and releases to this environment are blocked.'
+              description: 'fbx_history_guard.verify() did not answer "armed, intact" as the runtime role, or the check could not run to the end. Until the cause is known the append-only product history may be unprotected: do not promote or upgrade open-products-catalog-service in open-finance. The alert stays until the failed Job is deleted after the investigation.'
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OpenProductsHistoryGuardCheckFailed.md
+      - eval_time: 6m
+        alertname: OpenProductsHistoryGuardCheckFailed
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              squad: open-data
+              service_id: svc-of-open-products-catalog
+              namespace: open-finance
+              job_name: open-products-catalog-service-history-guard-check-29123456
+              reason: BackoffLimitExceeded
+            exp_annotations:
+              summary: 'History-guard check Job open-products-catalog-service-history-guard-check-29123456 failed in open-finance (BackoffLimitExceeded): the open-products-catalog history guard may not be armed and intact, and releases to this environment are blocked.'
+              description: 'fbx_history_guard.verify() did not answer "armed, intact" as the runtime role, or the check could not run to the end. Until the cause is known the append-only product history may be unprotected: do not promote or upgrade open-products-catalog-service in open-finance. The alert stays until the failed Job is deleted after the investigation.'
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OpenProductsHistoryGuardCheckFailed.md
+          - exp_labels:
+              severity: critical
+              squad: open-data
+              service_id: svc-of-open-products-catalog
+              namespace: open-finance
+              job_name: history-guard-manual-1
+              reason: DeadlineExceeded
+            exp_annotations:
+              summary: 'History-guard check Job history-guard-manual-1 failed in open-finance (DeadlineExceeded): the open-products-catalog history guard may not be armed and intact, and releases to this environment are blocked.'
+              description: 'fbx_history_guard.verify() did not answer "armed, intact" as the runtime role, or the check could not run to the end. Until the cause is known the append-only product history may be unprotected: do not promote or upgrade open-products-catalog-service in open-finance. The alert stays until the failed Job is deleted after the investigation.'
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OpenProductsHistoryGuardCheckFailed.md
+
+  - name: a failed pre-upgrade gate Job pages the Open Data squad
+    interval: 1m
+    input_series:
+      # Helm hook Job: no owner, exact name
+      - series: 'kube_job_status_failed{namespace="open-finance",job_name="open-products-catalog-service-history-guard-gate",reason="BackoffLimitExceeded",job="kube-state-metrics",instance="ksm-1"}'
+        values: '_ 1x5'
+      - series: 'kube_job_status_failed{namespace="open-finance",job_name="open-products-catalog-service-history-guard-gate",reason="DeadlineExceeded",job="kube-state-metrics",instance="ksm-1"}'
+        values: '_ 0x5'
+    alert_rule_test:
+      - eval_time: 0m
+        alertname: OpenProductsHistoryGuardCheckFailed
+        exp_alerts: []
+      - eval_time: 1m
+        alertname: OpenProductsHistoryGuardCheckFailed
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              squad: open-data
+              service_id: svc-of-open-products-catalog
+              namespace: open-finance
+              job_name: open-products-catalog-service-history-guard-gate
+              reason: BackoffLimitExceeded
+            exp_annotations:
+              summary: 'History-guard check Job open-products-catalog-service-history-guard-gate failed in open-finance (BackoffLimitExceeded): the open-products-catalog history guard may not be armed and intact, and releases to this environment are blocked.'
+              description: 'fbx_history_guard.verify() did not answer "armed, intact" as the runtime role, or the check could not run to the end. Until the cause is known the append-only product history may be unprotected: do not promote or upgrade open-products-catalog-service in open-finance. The alert stays until the failed Job is deleted after the investigation.'
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OpenProductsHistoryGuardCheckFailed.md
+
+  - name: other Jobs, succeeded checks and other namespaces stay silent
+    interval: 1m
+    input_series:
+      # a succeeded Job of the verify CronJob: a single reason-less 0 series
+      - series: 'kube_job_status_failed{namespace="open-finance",job_name="open-products-catalog-service-history-guard-check-29123471",job="kube-state-metrics",instance="ksm-1"}'
+        values: '0x10'
+      - series: 'kube_job_owner{namespace="open-finance",job_name="open-products-catalog-service-history-guard-check-29123471",owner_kind="CronJob",owner_name="open-products-catalog-service-history-guard-check",owner_is_controller="true",job="kube-state-metrics",instance="ksm-1"}'
+        values: '1x10'
+      # a succeeded gate
+      - series: 'kube_job_status_failed{namespace="open-finance",job_name="open-products-catalog-service-history-guard-gate",job="kube-state-metrics",instance="ksm-1"}'
+        values: '0x10'
+      # a different failed Job in the namespace, owned by another CronJob
+      - series: 'kube_job_status_failed{namespace="open-finance",job_name="consent-authorization-service-expiry-29123456",reason="BackoffLimitExceeded",job="kube-state-metrics",instance="ksm-1"}'
+        values: '1x10'
+      - series: 'kube_job_owner{namespace="open-finance",job_name="consent-authorization-service-expiry-29123456",owner_kind="CronJob",owner_name="consent-authorization-service-expiry",owner_is_controller="true",job="kube-state-metrics",instance="ksm-1"}'
+        values: '1x10'
+      # a failed Job whose name starts like the check's but belongs to another
+      # CronJob (an unanchored name prefix would match it)
+      - series: 'kube_job_status_failed{namespace="open-finance",job_name="open-products-catalog-service-history-guard-check-report-29123456",reason="BackoffLimitExceeded",job="kube-state-metrics",instance="ksm-1"}'
+        values: '1x10'
+      - series: 'kube_job_owner{namespace="open-finance",job_name="open-products-catalog-service-history-guard-check-report-29123456",owner_kind="CronJob",owner_name="open-products-catalog-service-history-guard-check-report",owner_is_controller="true",job="kube-state-metrics",instance="ksm-1"}'
+        values: '1x10'
+      # a failed Job named like the gate plus a suffix (not the gate)
+      - series: 'kube_job_status_failed{namespace="open-finance",job_name="open-products-catalog-service-history-guard-gate-copy",reason="BackoffLimitExceeded",job="kube-state-metrics",instance="ksm-1"}'
+        values: '1x10'
+      # the same check and gate failed in another namespace
+      - series: 'kube_job_status_failed{namespace="open-finance-sandbox",job_name="open-products-catalog-service-history-guard-check-29123456",reason="BackoffLimitExceeded",job="kube-state-metrics",instance="ksm-1"}'
+        values: '1x10'
+      - series: 'kube_job_owner{namespace="open-finance-sandbox",job_name="open-products-catalog-service-history-guard-check-29123456",owner_kind="CronJob",owner_name="open-products-catalog-service-history-guard-check",owner_is_controller="true",job="kube-state-metrics",instance="ksm-1"}'
+        values: '1x10'
+      - series: 'kube_job_status_failed{namespace="open-finance-sandbox",job_name="open-products-catalog-service-history-guard-gate",reason="BackoffLimitExceeded",job="kube-state-metrics",instance="ksm-1"}'
+        values: '1x10'
+      # Failed condition with no failed pod, on Jobs that are not the check's
+      - series: 'kube_job_status_failed{namespace="open-finance",job_name="consent-authorization-service-expiry-29123471",job="kube-state-metrics",instance="ksm-1"}'
+        values: '0x10'
+      - series: 'kube_job_failed{namespace="open-finance",job_name="consent-authorization-service-expiry-29123471",condition="true",job="kube-state-metrics",instance="ksm-1"}'
+        values: '1x10'
+      - series: 'kube_job_owner{namespace="open-finance",job_name="consent-authorization-service-expiry-29123471",owner_kind="CronJob",owner_name="consent-authorization-service-expiry",owner_is_controller="true",job="kube-state-metrics",instance="ksm-1"}'
+        values: '1x10'
+      - series: 'kube_job_failed{namespace="open-finance",job_name="open-products-catalog-service-history-guard-gate-copy",condition="true",job="kube-state-metrics",instance="ksm-1"}'
+        values: '1x10'
+      - series: 'kube_job_status_failed{namespace="open-finance-sandbox",job_name="open-products-catalog-service-history-guard-check-29123471",job="kube-state-metrics",instance="ksm-1"}'
+        values: '0x10'
+      - series: 'kube_job_failed{namespace="open-finance-sandbox",job_name="open-products-catalog-service-history-guard-check-29123471",condition="true",job="kube-state-metrics",instance="ksm-1"}'
+        values: '1x10'
+      - series: 'kube_job_owner{namespace="open-finance-sandbox",job_name="open-products-catalog-service-history-guard-check-29123471",owner_kind="CronJob",owner_name="open-products-catalog-service-history-guard-check",owner_is_controller="true",job="kube-state-metrics",instance="ksm-1"}'
+        values: '1x10'
+      # the gate's Failed condition with status False (not a failure): only
+      # condition="true" counts
+      - series: 'kube_job_failed{namespace="open-finance",job_name="open-products-catalog-service-history-guard-gate",condition="true",job="kube-state-metrics",instance="ksm-1"}'
+        values: '0x10'
+      - series: 'kube_job_failed{namespace="open-finance",job_name="open-products-catalog-service-history-guard-gate",condition="false",job="kube-state-metrics",instance="ksm-1"}'
+        values: '1x10'
+      - series: 'kube_job_failed{namespace="open-finance",job_name="open-products-catalog-service-history-guard-gate",condition="unknown",job="kube-state-metrics",instance="ksm-1"}'
+        values: '0x10'
+    alert_rule_test:
+      - eval_time: 0m
+        alertname: OpenProductsHistoryGuardCheckFailed
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: OpenProductsHistoryGuardCheckFailed
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: OpenProductsHistoryGuardCheckFailed
+        exp_alerts: []
+
+  - name: the alert stays after a later successful run and clears when the failed Job is deleted
+    interval: 1m
+    input_series:
+      # failed at minute 0, the Job object deleted at minute 20 after the investigation
+      - series: 'kube_job_status_failed{namespace="open-finance",job_name="open-products-catalog-service-history-guard-check-29123456",reason="BackoffLimitExceeded",job="kube-state-metrics",instance="ksm-1"}'
+        values: '1x19 stale'
+      - series: 'kube_job_owner{namespace="open-finance",job_name="open-products-catalog-service-history-guard-check-29123456",owner_kind="CronJob",owner_name="open-products-catalog-service-history-guard-check",owner_is_controller="true",job="kube-state-metrics",instance="ksm-1"}'
+        values: '1x19 stale'
+      - series: 'kube_job_failed{namespace="open-finance",job_name="open-products-catalog-service-history-guard-check-29123456",condition="true",job="kube-state-metrics",instance="ksm-1"}'
+        values: '1x19 stale'
+      # the next scheduled run, 15 minutes later, succeeds
+      - series: 'kube_job_status_failed{namespace="open-finance",job_name="open-products-catalog-service-history-guard-check-29123471",job="kube-state-metrics",instance="ksm-1"}'
+        values: '_x15 0x10'
+      - series: 'kube_job_owner{namespace="open-finance",job_name="open-products-catalog-service-history-guard-check-29123471",owner_kind="CronJob",owner_name="open-products-catalog-service-history-guard-check",owner_is_controller="true",job="kube-state-metrics",instance="ksm-1"}'
+        values: '_x15 1x10'
+    alert_rule_test:
+      - eval_time: 18m
+        alertname: OpenProductsHistoryGuardCheckFailed
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              squad: open-data
+              service_id: svc-of-open-products-catalog
+              namespace: open-finance
+              job_name: open-products-catalog-service-history-guard-check-29123456
+              reason: BackoffLimitExceeded
+            exp_annotations:
+              summary: 'History-guard check Job open-products-catalog-service-history-guard-check-29123456 failed in open-finance (BackoffLimitExceeded): the open-products-catalog history guard may not be armed and intact, and releases to this environment are blocked.'
+              description: 'fbx_history_guard.verify() did not answer "armed, intact" as the runtime role, or the check could not run to the end. Until the cause is known the append-only product history may be unprotected: do not promote or upgrade open-products-catalog-service in open-finance. The alert stays until the failed Job is deleted after the investigation.'
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OpenProductsHistoryGuardCheckFailed.md
+      - eval_time: 21m
+        alertname: OpenProductsHistoryGuardCheckFailed
+        exp_alerts: []
+
+  # Job controller (Kubernetes v1.30 job_controller.go): when activeDeadlineSeconds
+  # runs out with no active pod (pod creation refused by a ResourceQuota or an
+  # admission webhook), the Job gets condition Failed/DeadlineExceeded and no pod
+  # is ever counted as failed, so kube_job_status_failed stays 0.
+  - name: a check Job or gate that fails before any pod fails pages the Open Data squad
+    interval: 1m
+    input_series:
+      - series: 'kube_job_status_failed{namespace="open-finance",job_name="open-products-catalog-service-history-guard-check-29123486",job="kube-state-metrics",instance="ksm-1"}'
+        values: '0x10'
+      - series: 'kube_job_failed{namespace="open-finance",job_name="open-products-catalog-service-history-guard-check-29123486",condition="true",job="kube-state-metrics",instance="ksm-1"}'
+        values: '_x5 1x5'
+      - series: 'kube_job_failed{namespace="open-finance",job_name="open-products-catalog-service-history-guard-check-29123486",condition="false",job="kube-state-metrics",instance="ksm-1"}'
+        values: '_x5 0x5'
+      - series: 'kube_job_failed{namespace="open-finance",job_name="open-products-catalog-service-history-guard-check-29123486",condition="unknown",job="kube-state-metrics",instance="ksm-1"}'
+        values: '_x5 0x5'
+      - series: 'kube_job_owner{namespace="open-finance",job_name="open-products-catalog-service-history-guard-check-29123486",owner_kind="CronJob",owner_name="open-products-catalog-service-history-guard-check",owner_is_controller="true",job="kube-state-metrics",instance="ksm-1"}'
+        values: '1x10'
+      - series: 'kube_job_status_failed{namespace="open-finance",job_name="open-products-catalog-service-history-guard-gate",job="kube-state-metrics",instance="ksm-1"}'
+        values: '0x10'
+      - series: 'kube_job_failed{namespace="open-finance",job_name="open-products-catalog-service-history-guard-gate",condition="true",job="kube-state-metrics",instance="ksm-1"}'
+        values: '_x5 1x5'
+      - series: 'kube_job_failed{namespace="open-finance",job_name="open-products-catalog-service-history-guard-gate",condition="false",job="kube-state-metrics",instance="ksm-1"}'
+        values: '_x5 0x5'
+      - series: 'kube_job_failed{namespace="open-finance",job_name="open-products-catalog-service-history-guard-gate",condition="unknown",job="kube-state-metrics",instance="ksm-1"}'
+        values: '_x5 0x5'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: OpenProductsHistoryGuardCheckFailed
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: OpenProductsHistoryGuardCheckFailed
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              squad: open-data
+              service_id: svc-of-open-products-catalog
+              namespace: open-finance
+              job_name: open-products-catalog-service-history-guard-check-29123486
+            exp_annotations:
+              summary: 'History-guard check Job open-products-catalog-service-history-guard-check-29123486 failed in open-finance: the open-products-catalog history guard may not be armed and intact, and releases to this environment are blocked.'
+              description: 'fbx_history_guard.verify() did not answer "armed, intact" as the runtime role, or the check could not run to the end. Until the cause is known the append-only product history may be unprotected: do not promote or upgrade open-products-catalog-service in open-finance. The alert stays until the failed Job is deleted after the investigation.'
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OpenProductsHistoryGuardCheckFailed.md
+          - exp_labels:
+              severity: critical
+              squad: open-data
+              service_id: svc-of-open-products-catalog
+              namespace: open-finance
+              job_name: open-products-catalog-service-history-guard-gate
+            exp_annotations:
+              summary: 'History-guard check Job open-products-catalog-service-history-guard-gate failed in open-finance: the open-products-catalog history guard may not be armed and intact, and releases to this environment are blocked.'
+              description: 'fbx_history_guard.verify() did not answer "armed, intact" as the runtime role, or the check could not run to the end. Until the cause is known the append-only product history may be unprotected: do not promote or upgrade open-products-catalog-service in open-finance. The alert stays until the failed Job is deleted after the investigation.'
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OpenProductsHistoryGuardCheckFailed.md
+
+  - name: a Job that both metrics report as failed raises one alert, with its reason
+    interval: 1m
+    input_series:
+      - series: 'kube_job_status_failed{namespace="open-finance",job_name="open-products-catalog-service-history-guard-gate",reason="BackoffLimitExceeded",job="kube-state-metrics",instance="ksm-1"}'
+        values: '1x5'
+      - series: 'kube_job_status_failed{namespace="open-finance",job_name="open-products-catalog-service-history-guard-gate",reason="DeadlineExceeded",job="kube-state-metrics",instance="ksm-1"}'
+        values: '0x5'
+      - series: 'kube_job_failed{namespace="open-finance",job_name="open-products-catalog-service-history-guard-gate",condition="true",job="kube-state-metrics",instance="ksm-1"}'
+        values: '1x5'
+      - series: 'kube_job_failed{namespace="open-finance",job_name="open-products-catalog-service-history-guard-gate",condition="false",job="kube-state-metrics",instance="ksm-1"}'
+        values: '0x5'
+      - series: 'kube_job_failed{namespace="open-finance",job_name="open-products-catalog-service-history-guard-gate",condition="unknown",job="kube-state-metrics",instance="ksm-1"}'
+        values: '0x5'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: OpenProductsHistoryGuardCheckFailed
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              squad: open-data
+              service_id: svc-of-open-products-catalog
+              namespace: open-finance
+              job_name: open-products-catalog-service-history-guard-gate
+              reason: BackoffLimitExceeded
+            exp_annotations:
+              summary: 'History-guard check Job open-products-catalog-service-history-guard-gate failed in open-finance (BackoffLimitExceeded): the open-products-catalog history guard may not be armed and intact, and releases to this environment are blocked.'
+              description: 'fbx_history_guard.verify() did not answer "armed, intact" as the runtime role, or the check could not run to the end. Until the cause is known the append-only product history may be unprotected: do not promote or upgrade open-products-catalog-service in open-finance. The alert stays until the failed Job is deleted after the investigation.'
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OpenProductsHistoryGuardCheckFailed.md
+
+  # OpenProductsHistoryGuardCheckNotRunning: promtool's clock starts at 0, so time() at eval_time 61m is 3660 and a
+  # kube_cronjob_status_last_successful_time value is the run's time in seconds.
+  - name: no successful verify run for more than 45 minutes pages the Open Data squad
+    interval: 1m
+    input_series:
+      # runs succeed at 0 and 15m, then stop succeeding (last success 900 s)
+      - series: 'kube_cronjob_status_last_successful_time{namespace="open-finance",cronjob="open-products-catalog-service-history-guard-check",job="kube-state-metrics",instance="ksm-1"}'
+        values: '0x14 900x60'
+      - series: 'kube_cronjob_created{namespace="open-finance",cronjob="open-products-catalog-service-history-guard-check",job="kube-state-metrics",instance="ksm-1"}'
+        values: '0x75'
+      - series: 'kube_cronjob_spec_suspend{namespace="open-finance",cronjob="open-products-catalog-service-history-guard-check",job="kube-state-metrics",instance="ksm-1"}'
+        values: '0x75'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: OpenProductsHistoryGuardCheckNotRunning
+        exp_alerts: []
+      - eval_time: 60m
+        alertname: OpenProductsHistoryGuardCheckNotRunning
+        exp_alerts: []
+      - eval_time: 61m
+        alertname: OpenProductsHistoryGuardCheckNotRunning
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              squad: open-data
+              service_id: svc-of-open-products-catalog
+              namespace: open-finance
+              cronjob: open-products-catalog-service-history-guard-check
+              state: no_recent_success
+            exp_annotations:
+              summary: 'History-guard check CronJob open-products-catalog-service-history-guard-check in open-finance has had no successful run for more than 45 minutes (three schedules): there is no recent successful fbx_history_guard.verify() run, so nobody knows whether the open-products-catalog history guard is armed and intact, and releases to this environment are blocked.'
+              description: 'The 15-minute history-guard check is a release blocker for open-finance: do not promote or upgrade open-products-catalog-service there until the CronJob runs and a run succeeds. A run that fails pages separately as OpenProductsHistoryGuardCheckFailed.'
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OpenProductsHistoryGuardCheckNotRunning.md
+
+  - name: a suspended verify CronJob pages at once, as suspended only, also once its last success is old
+    interval: 1m
+    input_series:
+      - series: 'kube_cronjob_status_last_successful_time{namespace="open-finance",cronjob="open-products-catalog-service-history-guard-check",job="kube-state-metrics",instance="ksm-1"}'
+        values: '0x75'
+      - series: 'kube_cronjob_created{namespace="open-finance",cronjob="open-products-catalog-service-history-guard-check",job="kube-state-metrics",instance="ksm-1"}'
+        values: '0x75'
+      - series: 'kube_cronjob_spec_suspend{namespace="open-finance",cronjob="open-products-catalog-service-history-guard-check",job="kube-state-metrics",instance="ksm-1"}'
+        values: '0x9 1x65'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: OpenProductsHistoryGuardCheckNotRunning
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: OpenProductsHistoryGuardCheckNotRunning
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              squad: open-data
+              service_id: svc-of-open-products-catalog
+              namespace: open-finance
+              cronjob: open-products-catalog-service-history-guard-check
+              state: suspended
+            exp_annotations:
+              summary: 'History-guard check CronJob open-products-catalog-service-history-guard-check in open-finance is suspended: there is no recent successful fbx_history_guard.verify() run, so nobody knows whether the open-products-catalog history guard is armed and intact, and releases to this environment are blocked.'
+              description: 'The 15-minute history-guard check is a release blocker for open-finance: do not promote or upgrade open-products-catalog-service there until the CronJob runs and a run succeeds. A run that fails pages separately as OpenProductsHistoryGuardCheckFailed.'
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OpenProductsHistoryGuardCheckNotRunning.md
+      - eval_time: 70m
+        alertname: OpenProductsHistoryGuardCheckNotRunning
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              squad: open-data
+              service_id: svc-of-open-products-catalog
+              namespace: open-finance
+              cronjob: open-products-catalog-service-history-guard-check
+              state: suspended
+            exp_annotations:
+              summary: 'History-guard check CronJob open-products-catalog-service-history-guard-check in open-finance is suspended: there is no recent successful fbx_history_guard.verify() run, so nobody knows whether the open-products-catalog history guard is armed and intact, and releases to this environment are blocked.'
+              description: 'The 15-minute history-guard check is a release blocker for open-finance: do not promote or upgrade open-products-catalog-service there until the CronJob runs and a run succeeds. A run that fails pages separately as OpenProductsHistoryGuardCheckFailed.'
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OpenProductsHistoryGuardCheckNotRunning.md
+
+  - name: a verify CronJob that never succeeded pages 45 minutes after it was created
+    interval: 1m
+    input_series:
+      # no kube_cronjob_status_last_successful_time series until a run succeeds
+      - series: 'kube_cronjob_created{namespace="open-finance",cronjob="open-products-catalog-service-history-guard-check",job="kube-state-metrics",instance="ksm-1"}'
+        values: '0x75'
+      - series: 'kube_cronjob_spec_suspend{namespace="open-finance",cronjob="open-products-catalog-service-history-guard-check",job="kube-state-metrics",instance="ksm-1"}'
+        values: '0x75'
+    alert_rule_test:
+      - eval_time: 45m
+        alertname: OpenProductsHistoryGuardCheckNotRunning
+        exp_alerts: []
+      - eval_time: 46m
+        alertname: OpenProductsHistoryGuardCheckNotRunning
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              squad: open-data
+              service_id: svc-of-open-products-catalog
+              namespace: open-finance
+              cronjob: open-products-catalog-service-history-guard-check
+              state: never_succeeded
+            exp_annotations:
+              summary: 'History-guard check CronJob open-products-catalog-service-history-guard-check in open-finance has had no successful run since it was created more than 45 minutes ago: there is no recent successful fbx_history_guard.verify() run, so nobody knows whether the open-products-catalog history guard is armed and intact, and releases to this environment are blocked.'
+              description: 'The 15-minute history-guard check is a release blocker for open-finance: do not promote or upgrade open-products-catalog-service there until the CronJob runs and a run succeeds. A run that fails pages separately as OpenProductsHistoryGuardCheckFailed.'
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OpenProductsHistoryGuardCheckNotRunning.md
+
+  - name: a suspended verify CronJob that never succeeded pages as suspended only, not also as never_succeeded
+    interval: 1m
+    input_series:
+      # suspended from creation: no run, so no kube_cronjob_status_last_successful_time series
+      - series: 'kube_cronjob_created{namespace="open-finance",cronjob="open-products-catalog-service-history-guard-check",job="kube-state-metrics",instance="ksm-1"}'
+        values: '0x75'
+      - series: 'kube_cronjob_spec_suspend{namespace="open-finance",cronjob="open-products-catalog-service-history-guard-check",job="kube-state-metrics",instance="ksm-1"}'
+        values: '1x75'
+    alert_rule_test:
+      - eval_time: 50m
+        alertname: OpenProductsHistoryGuardCheckNotRunning
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              squad: open-data
+              service_id: svc-of-open-products-catalog
+              namespace: open-finance
+              cronjob: open-products-catalog-service-history-guard-check
+              state: suspended
+            exp_annotations:
+              summary: 'History-guard check CronJob open-products-catalog-service-history-guard-check in open-finance is suspended: there is no recent successful fbx_history_guard.verify() run, so nobody knows whether the open-products-catalog history guard is armed and intact, and releases to this environment are blocked.'
+              description: 'The 15-minute history-guard check is a release blocker for open-finance: do not promote or upgrade open-products-catalog-service there until the CronJob runs and a run succeeds. A run that fails pages separately as OpenProductsHistoryGuardCheckFailed.'
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OpenProductsHistoryGuardCheckNotRunning.md
+
+  - name: a recently created verify CronJob, a recent success, other CronJobs and other namespaces stay silent
+    interval: 1m
+    input_series:
+      # the verify CronJob in open-finance: created at 30m, first success at 45m, every 15 minutes since
+      - series: 'kube_cronjob_created{namespace="open-finance",cronjob="open-products-catalog-service-history-guard-check",job="kube-state-metrics",instance="ksm-1"}'
+        values: '_x30 1800x45'
+      - series: 'kube_cronjob_spec_suspend{namespace="open-finance",cronjob="open-products-catalog-service-history-guard-check",job="kube-state-metrics",instance="ksm-1"}'
+        values: '_x30 0x45'
+      - series: 'kube_cronjob_status_last_successful_time{namespace="open-finance",cronjob="open-products-catalog-service-history-guard-check",job="kube-state-metrics",instance="ksm-1"}'
+        values: '_x45 2700x14 3600x15'
+      # another CronJob in open-finance: stale and suspended
+      - series: 'kube_cronjob_status_last_successful_time{namespace="open-finance",cronjob="consent-authorization-service-expiry",job="kube-state-metrics",instance="ksm-1"}'
+        values: '0x75'
+      - series: 'kube_cronjob_created{namespace="open-finance",cronjob="consent-authorization-service-expiry",job="kube-state-metrics",instance="ksm-1"}'
+        values: '0x75'
+      - series: 'kube_cronjob_spec_suspend{namespace="open-finance",cronjob="consent-authorization-service-expiry",job="kube-state-metrics",instance="ksm-1"}'
+        values: '1x75'
+      # a CronJob whose name starts like the check's (an unanchored match would take it)
+      - series: 'kube_cronjob_status_last_successful_time{namespace="open-finance",cronjob="open-products-catalog-service-history-guard-check-report",job="kube-state-metrics",instance="ksm-1"}'
+        values: '0x75'
+      - series: 'kube_cronjob_created{namespace="open-finance",cronjob="open-products-catalog-service-history-guard-check-report",job="kube-state-metrics",instance="ksm-1"}'
+        values: '0x75'
+      - series: 'kube_cronjob_spec_suspend{namespace="open-finance",cronjob="open-products-catalog-service-history-guard-check-report",job="kube-state-metrics",instance="ksm-1"}'
+        values: '1x75'
+      # the verify CronJob in another namespace: stale and suspended
+      - series: 'kube_cronjob_status_last_successful_time{namespace="open-finance-sandbox",cronjob="open-products-catalog-service-history-guard-check",job="kube-state-metrics",instance="ksm-1"}'
+        values: '0x75'
+      - series: 'kube_cronjob_created{namespace="open-finance-sandbox",cronjob="open-products-catalog-service-history-guard-check",job="kube-state-metrics",instance="ksm-1"}'
+        values: '0x75'
+      - series: 'kube_cronjob_spec_suspend{namespace="open-finance-sandbox",cronjob="open-products-catalog-service-history-guard-check",job="kube-state-metrics",instance="ksm-1"}'
+        values: '1x75'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: OpenProductsHistoryGuardCheckNotRunning
+        exp_alerts: []
+      - eval_time: 46m
+        alertname: OpenProductsHistoryGuardCheckNotRunning
+        exp_alerts: []
+      - eval_time: 75m
+        alertname: OpenProductsHistoryGuardCheckNotRunning
+        exp_alerts: []
+
+  # OpenProductsHistoryGuardCheckMissing: kube-state-metrics v2 reports
+  # kube_deployment_created{namespace,deployment} and kube_cronjob_created{namespace,cronjob}
+  # (the creation time in seconds) for as long as the object exists; a deleted object's
+  # series ends with a staleness marker at the next scrape. The rule waits 10 minutes.
+  - name: the products Deployment without its history-guard CronJob pages after 10 minutes, as one alert
+    interval: 1m
+    input_series:
+      # reported by two kube-state-metrics replicas
+      - series: 'kube_deployment_created{namespace="open-finance",deployment="open-products-catalog-service",job="kube-state-metrics",instance="ksm-1"}'
+        values: '0x20'
+      - series: 'kube_deployment_created{namespace="open-finance",deployment="open-products-catalog-service",job="kube-state-metrics",instance="ksm-2"}'
+        values: '0x20'
+      # neither a CronJob whose name starts like the check's nor the check in
+      # another namespace stands in for it
+      - series: 'kube_cronjob_created{namespace="open-finance",cronjob="open-products-catalog-service-history-guard-check-report",job="kube-state-metrics",instance="ksm-1"}'
+        values: '0x20'
+      - series: 'kube_cronjob_created{namespace="open-finance-sandbox",cronjob="open-products-catalog-service-history-guard-check",job="kube-state-metrics",instance="ksm-1"}'
+        values: '0x20'
+    alert_rule_test:
+      - eval_time: 0m
+        alertname: OpenProductsHistoryGuardCheckMissing
+        exp_alerts: []
+      - eval_time: 9m
+        alertname: OpenProductsHistoryGuardCheckMissing
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: OpenProductsHistoryGuardCheckMissing
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              squad: open-data
+              service_id: svc-of-open-products-catalog
+              namespace: open-finance
+              deployment: open-products-catalog-service
+              cronjob: open-products-catalog-service-history-guard-check
+            exp_annotations:
+              summary: 'History-guard check CronJob open-products-catalog-service-history-guard-check is missing from open-finance although Deployment open-products-catalog-service exists there: no fbx_history_guard.verify() run is scheduled, so nobody knows whether the open-products-catalog history guard is armed and intact, and releases to this environment are blocked.'
+              description: 'The 15-minute history-guard check is a release blocker for open-finance: do not promote or upgrade open-products-catalog-service there until the CronJob exists again and a run succeeds. The only upgrade allowed is the one that restores it: helm upgrade with the deployed chart version and values re-creates a CronJob deleted by hand (the chart renders none when externalSecret.enabled is false).'
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OpenProductsHistoryGuardCheckMissing.md
+      - eval_time: 20m
+        alertname: OpenProductsHistoryGuardCheckMissing
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              squad: open-data
+              service_id: svc-of-open-products-catalog
+              namespace: open-finance
+              deployment: open-products-catalog-service
+              cronjob: open-products-catalog-service-history-guard-check
+            exp_annotations:
+              summary: 'History-guard check CronJob open-products-catalog-service-history-guard-check is missing from open-finance although Deployment open-products-catalog-service exists there: no fbx_history_guard.verify() run is scheduled, so nobody knows whether the open-products-catalog history guard is armed and intact, and releases to this environment are blocked.'
+              description: 'The 15-minute history-guard check is a release blocker for open-finance: do not promote or upgrade open-products-catalog-service there until the CronJob exists again and a run succeeds. The only upgrade allowed is the one that restores it: helm upgrade with the deployed chart version and values re-creates a CronJob deleted by hand (the chart renders none when externalSecret.enabled is false).'
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OpenProductsHistoryGuardCheckMissing.md
+
+  - name: a history-guard CronJob deleted by hand pages 10 minutes later and clears when it is re-created
+    interval: 1m
+    input_series:
+      - series: 'kube_deployment_created{namespace="open-finance",deployment="open-products-catalog-service",job="kube-state-metrics",instance="ksm-1"}'
+        values: '0x60'
+      # deleted at minute 20; a helm upgrade of the deployed release re-creates it at minute 40
+      - series: 'kube_cronjob_created{namespace="open-finance",cronjob="open-products-catalog-service-history-guard-check",job="kube-state-metrics",instance="ksm-1"}'
+        values: '0x19 stale _x19 2400x20'
+    alert_rule_test:
+      - eval_time: 19m
+        alertname: OpenProductsHistoryGuardCheckMissing
+        exp_alerts: []
+      - eval_time: 29m
+        alertname: OpenProductsHistoryGuardCheckMissing
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: OpenProductsHistoryGuardCheckMissing
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              squad: open-data
+              service_id: svc-of-open-products-catalog
+              namespace: open-finance
+              deployment: open-products-catalog-service
+              cronjob: open-products-catalog-service-history-guard-check
+            exp_annotations:
+              summary: 'History-guard check CronJob open-products-catalog-service-history-guard-check is missing from open-finance although Deployment open-products-catalog-service exists there: no fbx_history_guard.verify() run is scheduled, so nobody knows whether the open-products-catalog history guard is armed and intact, and releases to this environment are blocked.'
+              description: 'The 15-minute history-guard check is a release blocker for open-finance: do not promote or upgrade open-products-catalog-service there until the CronJob exists again and a run succeeds. The only upgrade allowed is the one that restores it: helm upgrade with the deployed chart version and values re-creates a CronJob deleted by hand (the chart renders none when externalSecret.enabled is false).'
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OpenProductsHistoryGuardCheckMissing.md
+      - eval_time: 40m
+        alertname: OpenProductsHistoryGuardCheckMissing
+        exp_alerts: []
+
+  # Helm creates a Deployment before a CronJob and deletes the CronJob first
+  # (helm v3.16 releaseutil InstallOrder and UninstallOrder), seconds apart; helm
+  # install runs no pre-upgrade hook, so the gate Job never delays the CronJob of a
+  # new Deployment. Here the CronJob appears 10 minutes after the Deployment,
+  # longer than those gaps plus scrape and evaluation lag.
+  - name: install and uninstall ordering (Deployment first, CronJob up to 10 minutes later, CronJob deleted first) stays silent
+    interval: 1m
+    input_series:
+      - series: 'kube_deployment_created{namespace="open-finance",deployment="open-products-catalog-service",job="kube-state-metrics",instance="ksm-1"}'
+        values: '0x39 stale'
+      - series: 'kube_cronjob_created{namespace="open-finance",cronjob="open-products-catalog-service-history-guard-check",job="kube-state-metrics",instance="ksm-1"}'
+        values: '_x10 600x28 stale'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: OpenProductsHistoryGuardCheckMissing
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: OpenProductsHistoryGuardCheckMissing
+        exp_alerts: []
+      - eval_time: 39m
+        alertname: OpenProductsHistoryGuardCheckMissing
+        exp_alerts: []
+      - eval_time: 50m
+        alertname: OpenProductsHistoryGuardCheckMissing
+        exp_alerts: []
+
+  # The first upgrade that adds the CronJob: an older chart without it has run the
+  # Deployment since minute 0, the upgrade starts at minute 60, its pre-upgrade gate
+  # Job runs for 5 minutes (activeDeadlineSeconds 300) and the CronJob is created
+  # at minute 65. The alert is not held back by for: 10m during the gate: it has
+  # paged since minute 10 (the older-chart cause in the runbook) and clears once the
+  # CronJob exists.
+  - name: the first upgrade that adds the CronJob finds the alert already firing and clears it after the pre-upgrade gate
+    interval: 1m
+    input_series:
+      - series: 'kube_deployment_created{namespace="open-finance",deployment="open-products-catalog-service",job="kube-state-metrics",instance="ksm-1"}'
+        values: '0x90'
+      - series: 'kube_cronjob_created{namespace="open-finance",cronjob="open-products-catalog-service-history-guard-check",job="kube-state-metrics",instance="ksm-1"}'
+        values: '_x65 3900x25'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: OpenProductsHistoryGuardCheckMissing
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: OpenProductsHistoryGuardCheckMissing
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              squad: open-data
+              service_id: svc-of-open-products-catalog
+              namespace: open-finance
+              deployment: open-products-catalog-service
+              cronjob: open-products-catalog-service-history-guard-check
+            exp_annotations:
+              summary: 'History-guard check CronJob open-products-catalog-service-history-guard-check is missing from open-finance although Deployment open-products-catalog-service exists there: no fbx_history_guard.verify() run is scheduled, so nobody knows whether the open-products-catalog history guard is armed and intact, and releases to this environment are blocked.'
+              description: 'The 15-minute history-guard check is a release blocker for open-finance: do not promote or upgrade open-products-catalog-service there until the CronJob exists again and a run succeeds. The only upgrade allowed is the one that restores it: helm upgrade with the deployed chart version and values re-creates a CronJob deleted by hand (the chart renders none when externalSecret.enabled is false).'
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OpenProductsHistoryGuardCheckMissing.md
+      - eval_time: 59m
+        alertname: OpenProductsHistoryGuardCheckMissing
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              squad: open-data
+              service_id: svc-of-open-products-catalog
+              namespace: open-finance
+              deployment: open-products-catalog-service
+              cronjob: open-products-catalog-service-history-guard-check
+            exp_annotations:
+              summary: 'History-guard check CronJob open-products-catalog-service-history-guard-check is missing from open-finance although Deployment open-products-catalog-service exists there: no fbx_history_guard.verify() run is scheduled, so nobody knows whether the open-products-catalog history guard is armed and intact, and releases to this environment are blocked.'
+              description: 'The 15-minute history-guard check is a release blocker for open-finance: do not promote or upgrade open-products-catalog-service there until the CronJob exists again and a run succeeds. The only upgrade allowed is the one that restores it: helm upgrade with the deployed chart version and values re-creates a CronJob deleted by hand (the chart renders none when externalSecret.enabled is false).'
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OpenProductsHistoryGuardCheckMissing.md
+      - eval_time: 64m
+        alertname: OpenProductsHistoryGuardCheckMissing
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              squad: open-data
+              service_id: svc-of-open-products-catalog
+              namespace: open-finance
+              deployment: open-products-catalog-service
+              cronjob: open-products-catalog-service-history-guard-check
+            exp_annotations:
+              summary: 'History-guard check CronJob open-products-catalog-service-history-guard-check is missing from open-finance although Deployment open-products-catalog-service exists there: no fbx_history_guard.verify() run is scheduled, so nobody knows whether the open-products-catalog history guard is armed and intact, and releases to this environment are blocked.'
+              description: 'The 15-minute history-guard check is a release blocker for open-finance: do not promote or upgrade open-products-catalog-service there until the CronJob exists again and a run succeeds. The only upgrade allowed is the one that restores it: helm upgrade with the deployed chart version and values re-creates a CronJob deleted by hand (the chart renders none when externalSecret.enabled is false).'
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OpenProductsHistoryGuardCheckMissing.md
+      - eval_time: 66m
+        alertname: OpenProductsHistoryGuardCheckMissing
+        exp_alerts: []
+
+  - name: the products Deployment with its CronJob, and the same names in another namespace without it, stay silent
+    interval: 1m
+    input_series:
+      - series: 'kube_deployment_created{namespace="open-finance",deployment="open-products-catalog-service",job="kube-state-metrics",instance="ksm-1"}'
+        values: '0x40'
+      - series: 'kube_cronjob_created{namespace="open-finance",cronjob="open-products-catalog-service-history-guard-check",job="kube-state-metrics",instance="ksm-1"}'
+        values: '0x40'
+      # a copy in another namespace without its CronJob is out of scope (the platform
+      # contract and the chart's default put the service in open-finance)
+      - series: 'kube_deployment_created{namespace="open-finance-sandbox",deployment="open-products-catalog-service",job="kube-state-metrics",instance="ksm-1"}'
+        values: '0x40'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: OpenProductsHistoryGuardCheckMissing
+        exp_alerts: []
+      - eval_time: 40m
+        alertname: OpenProductsHistoryGuardCheckMissing
+        exp_alerts: []
+
+  - name: without the products Deployment in open-finance nothing fires (other Deployments, a prefixed name, no CronJob)
+    interval: 1m
+    input_series:
+      - series: 'kube_deployment_created{namespace="open-finance",deployment="consent-authorization-service",job="kube-state-metrics",instance="ksm-1"}'
+        values: '0x40'
+      - series: 'kube_deployment_created{namespace="open-finance",deployment="open-products-catalog-service-canary",job="kube-state-metrics",instance="ksm-1"}'
+        values: '0x40'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: OpenProductsHistoryGuardCheckMissing
+        exp_alerts: []
+      - eval_time: 40m
+        alertname: OpenProductsHistoryGuardCheckMissing
+        exp_alerts: []
+
+  - name: a suspended CronJob is not missing, it pages as OpenProductsHistoryGuardCheckNotRunning only
+    interval: 1m
+    input_series:
+      - series: 'kube_deployment_created{namespace="open-finance",deployment="open-products-catalog-service",job="kube-state-metrics",instance="ksm-1"}'
+        values: '0x30'
+      - series: 'kube_cronjob_created{namespace="open-finance",cronjob="open-products-catalog-service-history-guard-check",job="kube-state-metrics",instance="ksm-1"}'
+        values: '0x30'
+      - series: 'kube_cronjob_spec_suspend{namespace="open-finance",cronjob="open-products-catalog-service-history-guard-check",job="kube-state-metrics",instance="ksm-1"}'
+        values: '1x30'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: OpenProductsHistoryGuardCheckMissing
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: OpenProductsHistoryGuardCheckNotRunning
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              squad: open-data
+              service_id: svc-of-open-products-catalog
+              namespace: open-finance
+              cronjob: open-products-catalog-service-history-guard-check
+              state: suspended
+            exp_annotations:
+              summary: 'History-guard check CronJob open-products-catalog-service-history-guard-check in open-finance is suspended: there is no recent successful fbx_history_guard.verify() run, so nobody knows whether the open-products-catalog history guard is armed and intact, and releases to this environment are blocked.'
+              description: 'The 15-minute history-guard check is a release blocker for open-finance: do not promote or upgrade open-products-catalog-service there until the CronJob runs and a run succeeds. A run that fails pages separately as OpenProductsHistoryGuardCheckFailed.'
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OpenProductsHistoryGuardCheckNotRunning.md
+
+  # Without kube-state-metrics there are no kube_* series at all: the rule reads the
+  # absence of one series next to the presence of another, so a failed scrape (every
+  # series of the target goes stale) resolves it instead of paging. A
+  # kube-state-metrics target that stays down raises the default TargetDown.
+  - name: the alert resolves, never pages, when kube-state-metrics stops reporting
+    interval: 1m
+    input_series:
+      - series: 'kube_deployment_created{namespace="open-finance",deployment="open-products-catalog-service",job="kube-state-metrics",instance="ksm-1"}'
+        values: '0x14 stale'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: OpenProductsHistoryGuardCheckMissing
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              squad: open-data
+              service_id: svc-of-open-products-catalog
+              namespace: open-finance
+              deployment: open-products-catalog-service
+              cronjob: open-products-catalog-service-history-guard-check
+            exp_annotations:
+              summary: 'History-guard check CronJob open-products-catalog-service-history-guard-check is missing from open-finance although Deployment open-products-catalog-service exists there: no fbx_history_guard.verify() run is scheduled, so nobody knows whether the open-products-catalog history guard is armed and intact, and releases to this environment are blocked.'
+              description: 'The 15-minute history-guard check is a release blocker for open-finance: do not promote or upgrade open-products-catalog-service there until the CronJob exists again and a run succeeds. The only upgrade allowed is the one that restores it: helm upgrade with the deployed chart version and values re-creates a CronJob deleted by hand (the chart renders none when externalSecret.enabled is false).'
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OpenProductsHistoryGuardCheckMissing.md
+      - eval_time: 16m
+        alertname: OpenProductsHistoryGuardCheckMissing
+        exp_alerts: []

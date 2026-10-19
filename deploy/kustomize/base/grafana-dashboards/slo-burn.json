@@ -1,0 +1,348 @@
+{
+  "uid": "fbx-slo-burn",
+  "title": "FinTechBankX / SLO burn",
+  "description": "Sloth-generated SLO series (slo/*.yaml): 30-day SLI, remaining budget and burn rate per window. Page at 14.4x (1h+5m) or 6x (6h+30m); ticket at 3x (1d+2h) or 1x (3d+6h).",
+  "tags": [
+    "fintechbankx",
+    "slo"
+  ],
+  "timezone": "utc",
+  "editable": false,
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "1m",
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "service",
+        "label": "service",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "query": {
+          "query": "label_values(sloth_slo_info, sloth_service)",
+          "refId": "v"
+        },
+        "definition": "label_values(sloth_slo_info, sloth_service)",
+        "refresh": 2,
+        "multi": false,
+        "includeAll": false,
+        "sort": 1,
+        "current": {}
+      },
+      {
+        "name": "slo",
+        "label": "SLO",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "query": {
+          "query": "label_values(sloth_slo_info{sloth_service=\"$service\"}, sloth_slo)",
+          "refId": "v"
+        },
+        "definition": "label_values(sloth_slo_info{sloth_service=\"$service\"}, sloth_slo)",
+        "refresh": 2,
+        "multi": false,
+        "includeAll": false,
+        "sort": 1,
+        "current": {}
+      }
+    ]
+  },
+  "annotations": {
+    "list": []
+  },
+  "panels": [
+    {
+      "type": "row",
+      "title": "Budget",
+      "id": 1,
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "panels": []
+    },
+    {
+      "type": "stat",
+      "title": "SLI over 30d",
+      "id": 2,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 6,
+        "x": 0,
+        "y": 1
+      },
+      "targets": [
+        {
+          "expr": "1 - slo:sli_error:ratio_rate30d{sloth_service=\"$service\", sloth_slo=\"$slo\"}",
+          "legendFormat": "SLI",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit"
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "type": "stat",
+      "title": "Objective",
+      "id": 3,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 6,
+        "x": 6,
+        "y": 1
+      },
+      "targets": [
+        {
+          "expr": "slo:objective:ratio{sloth_service=\"$service\", sloth_slo=\"$slo\"}",
+          "legendFormat": "objective",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit"
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "type": "gauge",
+      "title": "Error budget remaining (30d)",
+      "id": 4,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 6,
+        "x": 12,
+        "y": 1
+      },
+      "targets": [
+        {
+          "expr": "slo:period_error_budget_remaining:ratio{sloth_service=\"$service\", sloth_slo=\"$slo\"}",
+          "legendFormat": "remaining",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit"
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "type": "stat",
+      "title": "Current burn rate",
+      "id": 5,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 6,
+        "x": 18,
+        "y": 1
+      },
+      "targets": [
+        {
+          "expr": "slo:current_burn_rate:ratio{sloth_service=\"$service\", sloth_slo=\"$slo\"}",
+          "legendFormat": "burn",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "type": "row",
+      "title": "Burn rate by window",
+      "id": 6,
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 9
+      },
+      "panels": []
+    },
+    {
+      "type": "timeseries",
+      "title": "Burn rate per window (x budget)",
+      "id": 7,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 16,
+        "x": 0,
+        "y": 10
+      },
+      "targets": [
+        {
+          "expr": "slo:sli_error:ratio_rate5m{sloth_service=\"$service\", sloth_slo=\"$slo\"} / on (sloth_id) group_left slo:error_budget:ratio{sloth_service=\"$service\", sloth_slo=\"$slo\"}",
+          "legendFormat": "5m",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        },
+        {
+          "expr": "slo:sli_error:ratio_rate30m{sloth_service=\"$service\", sloth_slo=\"$slo\"} / on (sloth_id) group_left slo:error_budget:ratio{sloth_service=\"$service\", sloth_slo=\"$slo\"}",
+          "legendFormat": "30m",
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        },
+        {
+          "expr": "slo:sli_error:ratio_rate1h{sloth_service=\"$service\", sloth_slo=\"$slo\"} / on (sloth_id) group_left slo:error_budget:ratio{sloth_service=\"$service\", sloth_slo=\"$slo\"}",
+          "legendFormat": "1h",
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        },
+        {
+          "expr": "slo:sli_error:ratio_rate2h{sloth_service=\"$service\", sloth_slo=\"$slo\"} / on (sloth_id) group_left slo:error_budget:ratio{sloth_service=\"$service\", sloth_slo=\"$slo\"}",
+          "legendFormat": "2h",
+          "refId": "D",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        },
+        {
+          "expr": "slo:sli_error:ratio_rate6h{sloth_service=\"$service\", sloth_slo=\"$slo\"} / on (sloth_id) group_left slo:error_budget:ratio{sloth_service=\"$service\", sloth_slo=\"$slo\"}",
+          "legendFormat": "6h",
+          "refId": "E",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        },
+        {
+          "expr": "slo:sli_error:ratio_rate1d{sloth_service=\"$service\", sloth_slo=\"$slo\"} / on (sloth_id) group_left slo:error_budget:ratio{sloth_service=\"$service\", sloth_slo=\"$slo\"}",
+          "legendFormat": "1d",
+          "refId": "F",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        },
+        {
+          "expr": "slo:sli_error:ratio_rate3d{sloth_service=\"$service\", sloth_slo=\"$slo\"} / on (sloth_id) group_left slo:error_budget:ratio{sloth_service=\"$service\", sloth_slo=\"$slo\"}",
+          "legendFormat": "3d",
+          "refId": "G",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "type": "table",
+      "title": "Firing SLO alerts",
+      "id": 8,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 8,
+        "x": 16,
+        "y": 10
+      },
+      "targets": [
+        {
+          "expr": "ALERTS{alertname=~\"SLO.+BudgetBurn\", alertstate=\"firing\"}",
+          "format": "table",
+          "instant": true,
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {}
+    }
+  ],
+  "links": [
+    {
+      "title": "FinTechBankX",
+      "type": "dashboards",
+      "tags": [
+        "fintechbankx"
+      ],
+      "asDropdown": true
+    }
+  ]
+}

@@ -1,0 +1,19 @@
+amp:
+  enabled: true
+prometheus:
+  replicas: 2
+  retention: 15d
+  retentionSize: 90GB
+  storage: 120Gi
+tempo:
+  bucket: fintechbankx-prod-obs-traces
+  retention: 336h
+  ingesterReplicas: 3
+  replicationFactor: 3
+loki:
+  chunksBucket: fintechbankx-prod-obs-logs-chunks
+  rulerBucket: fintechbankx-prod-obs-logs-ruler
+  # Long-term audit retention is the compliance-evidence context's job; Loki keeps 90 days.
+  retention: 2160h
+grafana:
+  host: grafana.fintechbankx.internal

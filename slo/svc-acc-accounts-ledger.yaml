@@ -1,0 +1,57 @@
+# SLO definition for svc-acc-accounts-ledger (Sloth prometheus/v1 spec).
+# Generated rules: prometheus/rules/generated/slo-svc-acc-accounts-ledger.rules.yml (scripts/rules/generate.sh).
+# Latency threshold 0.536870911s is an existing Micrometer default histogram bucket
+# (about 500ms); switch to an exact SLO bucket once the service publishes
+# management.metrics.distribution.slo.http.server.requests.
+# Nothing alerts when that bucket disappears: a ledger change to the
+# http.server.requests histogram (distribution.slo, minimum- or
+# maximum-expected-value) can drop le="0.536870911", the latency error_query is
+# then an empty vector and SLOLatencyBudgetBurn never fires. Change this
+# threshold (and regenerate) in the same release as such a ledger change.
+version: "prometheus/v1"
+service: "svc-acc-accounts-ledger"
+labels:
+  service_id: svc-acc-accounts-ledger
+  namespace: corebanking
+  owner: corebanking-squad
+slos:
+  - name: "requests-availability"
+    objective: 99.9
+    description: "99.9% of API requests (excluding actuator) return a non-5xx response over 30 days."
+    sli:
+      events:
+        error_query: sum(rate(http_server_requests_seconds_count{service_id="svc-acc-accounts-ledger",uri!~"/actuator.*",status=~"5.."}[{{.window}}]))
+        total_query: sum(rate(http_server_requests_seconds_count{service_id="svc-acc-accounts-ledger",uri!~"/actuator.*"}[{{.window}}]))
+    alerting:
+      name: SLOAvailabilityBudgetBurn
+      labels:
+        category: availability
+      annotations:
+        summary: "svc-acc-accounts-ledger is burning its availability error budget too fast."
+        runbook_url: "https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/SLOAvailabilityBudgetBurn.md"
+      page_alert:
+        labels:
+          severity: critical
+      ticket_alert:
+        labels:
+          severity: warning
+  - name: "requests-latency"
+    objective: 99
+    description: "99% of API requests (excluding actuator) complete within 0.536870911s (p99 target, about 500ms) over 30 days."
+    sli:
+      events:
+        error_query: (sum(rate(http_server_requests_seconds_count{service_id="svc-acc-accounts-ledger",uri!~"/actuator.*"}[{{.window}}])) - sum(rate(http_server_requests_seconds_bucket{service_id="svc-acc-accounts-ledger",uri!~"/actuator.*",le="0.536870911"}[{{.window}}])))
+        total_query: sum(rate(http_server_requests_seconds_count{service_id="svc-acc-accounts-ledger",uri!~"/actuator.*"}[{{.window}}]))
+    alerting:
+      name: SLOLatencyBudgetBurn
+      labels:
+        category: latency
+      annotations:
+        summary: "svc-acc-accounts-ledger is burning its latency error budget too fast (p99 above 500ms)."
+        runbook_url: "https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/SLOLatencyBudgetBurn.md"
+      page_alert:
+        labels:
+          severity: critical
+      ticket_alert:
+        labels:
+          severity: warning

@@ -1,0 +1,711 @@
+# Unit tests for the hand-written recording and alerting rules.
+rule_files:
+  - ../rules/service-red.rules.yml
+  - ../rules/service-health.rules.yml
+  - ../rules/jvm-hikari.rules.yml
+  - ../rules/kafka-outbox.rules.yml
+  - ../rules/aws-managed-services.rules.yml
+  - ../rules/mesh.rules.yml
+evaluation_interval: 1m
+
+tests:
+  - name: RED recording rules aggregate per service id and drop actuator traffic
+    interval: 1m
+    input_series:
+      - series: 'http_server_requests_seconds_count{namespace="payments",service_id="svc-pay-initiation-settlement",pod="a",method="POST",uri="/api/v1/payments",status="201"}'
+        values: '0+540x10'
+      - series: 'http_server_requests_seconds_count{namespace="payments",service_id="svc-pay-initiation-settlement",pod="b",method="POST",uri="/api/v1/payments",status="500"}'
+        values: '0+60x10'
+      - series: 'http_server_requests_seconds_count{namespace="payments",service_id="svc-pay-initiation-settlement",pod="a",method="GET",uri="/actuator/health",status="200"}'
+        values: '0+600x10'
+    promql_expr_test:
+      - eval_time: 10m
+        expr: service_id:http_server_requests:rate5m
+        exp_samples:
+          - labels: 'service_id:http_server_requests:rate5m{namespace="payments",service_id="svc-pay-initiation-settlement"}'
+            value: 10
+      - eval_time: 10m
+        expr: service_id:http_server_requests_error_ratio:rate5m
+        exp_samples:
+          - labels: 'service_id:http_server_requests_error_ratio:rate5m{namespace="payments",service_id="svc-pay-initiation-settlement"}'
+            value: 0.1
+
+  - name: all instances not ready pages; a pod without app metrics warns
+    interval: 1m
+    input_series:
+      - series: 'kube_pod_labels{namespace="risk",pod="r-1",label_fintechbankx_io_service_id="svc-rsk-decisioning"}'
+        values: '1x15'
+      - series: 'kube_pod_labels{namespace="risk",pod="r-2",label_fintechbankx_io_service_id="svc-rsk-decisioning"}'
+        values: '1x15'
+      - series: 'kube_pod_status_ready{namespace="risk",pod="r-1",condition="true"}'
+        values: '1x5 0x10'
+      - series: 'kube_pod_status_ready{namespace="risk",pod="r-2",condition="true"}'
+        values: '1x5 0x10'
+      # merged-metrics target up, but only r-1 still exposes Micrometer series
+      - series: 'up{namespace="risk",service_id="svc-rsk-decisioning",pod="r-1"}'
+        values: '1x15'
+      - series: 'up{namespace="risk",service_id="svc-rsk-decisioning",pod="r-2"}'
+        values: '1x15'
+      - series: 'process_uptime_seconds{namespace="risk",service_id="svc-rsk-decisioning",pod="r-1"}'
+        values: '100+60x15'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: ServiceAllInstancesDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: risk
+              service_id: svc-rsk-decisioning
+              label_fintechbankx_io_service_id: svc-rsk-decisioning
+            exp_annotations:
+              summary: No ready instance of svc-rsk-decisioning.
+              description: Every pod labelled fintechbankx.io/service-id=svc-rsk-decisioning in risk is not ready.
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/ServiceAllInstancesDown.md
+      - eval_time: 9m
+        alertname: ServiceInstanceScrapeFailing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: risk
+              service_id: svc-rsk-decisioning
+              pod: r-2
+            exp_annotations:
+              summary: svc-rsk-decisioning pod r-2 exposes no application metrics.
+              description: Either the merged-metrics target (port 15020) of risk/r-2 is down, or the sidecar cannot read /actuator/prometheus on 8081 (app not started, wrong prometheus.io annotations).
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/ServiceInstanceScrapeFailing.md
+
+  - name: hikari timeouts page immediately
+    interval: 1m
+    input_series:
+      - series: 'hikaricp_connections_timeout_total{namespace="customer",service_id="svc-cus-profile-kyc",pod="c-1",pool="HikariPool-1"}'
+        values: '0 0 0 3 3'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: HikariConnectionTimeouts
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: customer
+              service_id: svc-cus-profile-kyc
+              pool: HikariPool-1
+            exp_annotations:
+              summary: svc-cus-profile-kyc failed to obtain database connections (pool HikariPool-1).
+              description: 3 connection acquisitions timed out in the last 5 minutes; requests are failing.
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/HikariConnectionTimeouts.md
+
+  - name: outbox relay ramp with throughput does not page; old pending events do
+    interval: 1m
+    input_series:
+      # healthy ramp: backlog grows steadily but the relay keeps publishing, the
+      # oldest pending event stays seconds old (the old pending-count rule paged here)
+      - series: 'loan_outbox_pending{namespace="lending",service_id="svc-ln-loan-lifecycle",app="loan-lifecycle-service",pod="l-1"}'
+        values: '5+10x30'
+      - series: 'outbox_oldest_pending_age_seconds{namespace="lending",service_id="svc-ln-loan-lifecycle",app="loan-lifecycle-service",pod="l-1"}'
+        values: '2 5 3 8 4 6 2 7 3 5 4 6 2 8 3 5 4 6 2 7 3 5 4 6 2 8 3 5 4 6 2'
+      # stuck relay: the oldest pending event ages one minute per minute while
+      # the backlog grows (the backlog warning must not fire next to the page)
+      - series: 'outbox_oldest_pending_age_seconds{namespace="payments",service_id="svc-pay-initiation-settlement",app="payment-initiation-settlement-service",pod="p-1"}'
+        values: '0+60x30'
+      - series: 'payment_outbox_pending{namespace="payments",service_id="svc-pay-initiation-settlement",app="payment-initiation-settlement-service",pod="p-1"}'
+        values: '5+10x30'
+      # same, from a service that tags its metrics with its squad: the tag wins
+      # over the namespace (a risk service running in the platform namespace)
+      - series: 'outbox_oldest_pending_age_seconds{namespace="platform",squad="risk",service_id="svc-rsk-decisioning",app="risk-decisioning-service",pod="r-1"}'
+        values: '0+60x30'
+    alert_rule_test:
+      # older than 900s from minute 16; pages after 5 more minutes, never earlier
+      - eval_time: 20m
+        alertname: OutboxRelayStalled
+        exp_alerts: []
+      - eval_time: 21m
+        alertname: OutboxRelayStalled
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              squad: payments
+              namespace: payments
+              service_id: svc-pay-initiation-settlement
+            exp_annotations:
+              summary: svc-pay-initiation-settlement (squad payments) has an outbox event pending for 21m 0s; domain events are not reaching Kafka.
+              description: The oldest unpublished outbox event is older than 15 minutes. Downstream contexts are working on stale state.
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxRelayStalled.md
+          - exp_labels:
+              severity: critical
+              squad: risk
+              namespace: platform
+              service_id: svc-rsk-decisioning
+            exp_annotations:
+              summary: svc-rsk-decisioning (squad risk) has an outbox event pending for 21m 0s; domain events are not reaching Kafka.
+              description: The oldest unpublished outbox event is older than 15 minutes. Downstream contexts are working on stale state.
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxRelayStalled.md
+      - eval_time: 30m
+        alertname: OutboxBacklogGrowing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: lending
+              service_id: svc-ln-loan-lifecycle
+            exp_annotations:
+              summary: svc-ln-loan-lifecycle has 305 unpublished outbox events and the backlog is growing.
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxBacklogGrowing.md
+
+  - name: any outbox send failure warns the owning squad, per exception
+    interval: 1m
+    input_series:
+      - series: 'outbox_send_failures_total{namespace="customer",service_id="svc-cus-profile-kyc",app="customer-profile-kyc-service",pod="c-1",exception="TimeoutException"}'
+        values: '0+3x20'
+      - series: 'outbox_send_failures_total{namespace="customer",service_id="svc-cus-profile-kyc",app="customer-profile-kyc-service",pod="c-2",exception="TimeoutException"}'
+        values: '0+3x20'
+      # failed once at minute 1, nothing since: no alert at minute 20
+      - series: 'outbox_send_failures_total{namespace="customer",service_id="svc-cus-profile-kyc",app="customer-profile-kyc-service",pod="c-1",exception="RecordTooLargeException"}'
+        values: '0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1'
+      # counter registered on its first failure (Micrometer creates tagged
+      # counters lazily): the first sample is already 1 and must still alert
+      - series: 'outbox_send_failures_total{namespace="customer",squad="customer",service_id="svc-cus-profile-kyc",app="customer-profile-kyc-service",pod="c-2",exception="SSLHandshakeException"}'
+        values: '_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 1 1 1'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: OutboxSendFailures
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              squad: customer
+              namespace: customer
+              service_id: svc-cus-profile-kyc
+              exception: TimeoutException
+            exp_annotations:
+              summary: svc-cus-profile-kyc (squad customer) failed 60 outbox send(s) with TimeoutException in the last 10 minutes.
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxSendFailures.md
+          - exp_labels:
+              severity: warning
+              squad: customer
+              namespace: customer
+              service_id: svc-cus-profile-kyc
+              exception: SSLHandshakeException
+            exp_annotations:
+              summary: svc-cus-profile-kyc (squad customer) failed 1 outbox send(s) with SSLHandshakeException in the last 10 minutes.
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxSendFailures.md
+
+  - name: any parked outbox event alerts the owning squad
+    interval: 1m
+    input_series:
+      # one event parked at minute 3 (squad from the metric tag)
+      - series: 'outbox_parked_events_total{namespace="payments",squad="payments",service_id="svc-pay-initiation-settlement",app="payment-initiation-settlement-service",pod="p-1",exception="RecordTooLargeException"}'
+        values: '0 0 0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1'
+      # counter registered on the first park at minute 10 (first sample already
+      # 1), a second park at minute 13 (squad from the namespace)
+      - series: 'outbox_parked_events_total{namespace="lending",service_id="svc-ln-loan-lifecycle",app="loan-lifecycle-service",pod="l-2",exception="SerializationException"}'
+        values: '_ _ _ _ _ _ _ _ _ _ 1 1 1 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2'
+      # never parks
+      - series: 'outbox_parked_events_total{namespace="customer",squad="customer",service_id="svc-cus-profile-kyc",app="customer-profile-kyc-service",pod="c-1",exception="TimeoutException"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: OutboxEventsParked
+        exp_alerts:
+          - exp_labels: &parked-payments
+              severity: warning
+              squad: payments
+              namespace: payments
+              service_id: svc-pay-initiation-settlement
+              exception: RecordTooLargeException
+            exp_annotations:
+              summary: svc-pay-initiation-settlement (squad payments) parked 1 outbox event(s) with RecordTooLargeException in the last 15 minutes; they stay unpublished until the squad replays or discards them.
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxEventsParked.md
+      - eval_time: 10m
+        alertname: OutboxEventsParked
+        exp_alerts:
+          - exp_labels: *parked-payments
+            exp_annotations:
+              summary: svc-pay-initiation-settlement (squad payments) parked 1 outbox event(s) with RecordTooLargeException in the last 15 minutes; they stay unpublished until the squad replays or discards them.
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxEventsParked.md
+          - exp_labels: &parked-lending
+              severity: warning
+              squad: lending
+              namespace: lending
+              service_id: svc-ln-loan-lifecycle
+              exception: SerializationException
+            exp_annotations:
+              summary: svc-ln-loan-lifecycle (squad lending) parked 1 outbox event(s) with SerializationException in the last 15 minutes; they stay unpublished until the squad replays or discards them.
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxEventsParked.md
+      - eval_time: 19m
+        alertname: OutboxEventsParked
+        exp_alerts:
+          - exp_labels: *parked-lending
+            exp_annotations:
+              summary: svc-ln-loan-lifecycle (squad lending) parked 2 outbox event(s) with SerializationException in the last 15 minutes; they stay unpublished until the squad replays or discards them.
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxEventsParked.md
+      - eval_time: 26m
+        alertname: OutboxEventsParked
+        exp_alerts:
+          - exp_labels: *parked-lending
+            exp_annotations:
+              summary: svc-ln-loan-lifecycle (squad lending) parked 1 outbox event(s) with SerializationException in the last 15 minutes; they stay unpublished until the squad replays or discards them.
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxEventsParked.md
+      - eval_time: 29m
+        alertname: OutboxEventsParked
+        exp_alerts: []
+
+  - name: a missed scrape does not make an old counter look new (parked and send failures)
+    interval: 1m
+    input_series:
+      # parked once long ago; one failed scrape (staleness marker) at minute 15
+      - series: 'outbox_parked_events_total{namespace="payments",squad="payments",service_id="svc-pay-initiation-settlement",app="payment-initiation-settlement-service",pod="p-1",exception="RecordTooLargeException"}'
+        values: '5x14 stale 5x25'
+      # 50 failures long ago; a 6-minute scrape gap (minutes 25-30) covering 10 minutes before the evaluation
+      - series: 'outbox_send_failures_total{namespace="customer",squad="customer",service_id="svc-cus-profile-kyc",app="customer-profile-kyc-service",pod="c-1",exception="TimeoutException"}'
+        values: '50x24 _x6 50x9'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: OutboxEventsParked
+        exp_alerts: []
+      - eval_time: 40m
+        alertname: OutboxSendFailures
+        exp_alerts: []
+
+  - name: services that only export a parked gauge still alert, without duplicating the counter alert
+    interval: 1m
+    input_series:
+      # gauge-only relay (legacy gauge outbox_parked_events): 3 events parked at minute 5
+      - series: 'outbox_parked_events{namespace="payments",service_id="svc-pay-bulk-orchestration",app="bulk-orchestration-service",pod="b-1"}'
+        values: '0x4 3x30'
+      # gauge-only relay with a missed scrape: 1 event parked at minute 5
+      - series: 'outbox_parked_events{namespace="open-finance",squad="open-finance",service_id="svc-of-consent-authorization",app="consent-authorization-service",pod="o-1"}'
+        values: '0x4 1 stale 1x29'
+      # outbox_parked_rows only, no counter: 2 rows parked at minute 5
+      - series: 'outbox_parked_rows{namespace="risk",squad="risk",service_id="svc-rsk-decisioning",app="risk-decisioning-service",pod="r-1"}'
+        values: '0x4 2x30'
+      # counter relay: the counter appears with the first park and the rows gauge rises with it;
+      # only the counter alert fires (it carries the exception)
+      - series: 'outbox_parked_rows{namespace="lending",squad="lending",service_id="svc-ln-loan-lifecycle",app="loan-lifecycle-service",pod="l-1"}'
+        values: '0x4 1x30'
+      - series: 'outbox_parked_events_total{namespace="lending",squad="lending",service_id="svc-ln-loan-lifecycle",app="loan-lifecycle-service",pod="l-1",exception="SerializationException"}'
+        values: '_x5 1x30'
+    alert_rule_test:
+      - eval_time: 7m
+        alertname: OutboxEventsParked
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              squad: payments
+              namespace: payments
+              service_id: svc-pay-bulk-orchestration
+              signal: parked-gauge
+            exp_annotations: &parked-gauge-bulk
+              summary: svc-pay-bulk-orchestration (squad payments) has 3 more parked outbox event(s) than 15 minutes ago (parked gauge; the service exports no outbox_parked_events_total counter, so the exception is unknown); they stay unpublished until the squad replays or discards them.
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxEventsParked.md
+          - exp_labels:
+              severity: warning
+              squad: open-finance
+              namespace: open-finance
+              service_id: svc-of-consent-authorization
+              signal: parked-gauge
+            exp_annotations:
+              summary: svc-of-consent-authorization (squad open-finance) has 1 more parked outbox event(s) than 15 minutes ago (parked gauge; the service exports no outbox_parked_events_total counter, so the exception is unknown); they stay unpublished until the squad replays or discards them.
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxEventsParked.md
+          - exp_labels:
+              severity: warning
+              squad: risk
+              namespace: risk
+              service_id: svc-rsk-decisioning
+              signal: parked-gauge
+            exp_annotations:
+              summary: svc-rsk-decisioning (squad risk) has 2 more parked outbox event(s) than 15 minutes ago (parked gauge; the service exports no outbox_parked_events_total counter, so the exception is unknown); they stay unpublished until the squad replays or discards them.
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxEventsParked.md
+          - exp_labels:
+              severity: warning
+              squad: lending
+              namespace: lending
+              service_id: svc-ln-loan-lifecycle
+              exception: SerializationException
+            exp_annotations:
+              summary: svc-ln-loan-lifecycle (squad lending) parked 1 outbox event(s) with SerializationException in the last 15 minutes; they stay unpublished until the squad replays or discards them.
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxEventsParked.md
+      # parked rows stay, nothing new for 15 minutes: resolved
+      - eval_time: 25m
+        alertname: OutboxEventsParked
+        exp_alerts: []
+
+  - name: a parked counter with an extra service label (consent) alerts once per exception, label dropped
+    interval: 1m
+    input_series:
+      - series: 'outbox_parked_events_total{namespace="open-finance",squad="open-finance",service_id="svc-of-consent-authorization",service="consent-authorization",app="consent-authorization-service",pod="o-1",exception="SerializationException"}'
+        values: '0x4 1x20'
+      - series: 'outbox_parked_events_total{namespace="open-finance",squad="open-finance",service_id="svc-of-consent-authorization",service="consent-authorization",app="consent-authorization-service",pod="o-2",exception="SerializationException"}'
+        values: '0x4 2x20'
+      # the legacy gauge next to it does not raise the fallback (a counter exists)
+      - series: 'outbox_parked_events{namespace="open-finance",squad="open-finance",service_id="svc-of-consent-authorization",service="consent-authorization",app="consent-authorization-service",pod="o-1"}'
+        values: '0x4 3x20'
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: OutboxEventsParked
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              squad: open-finance
+              namespace: open-finance
+              service_id: svc-of-consent-authorization
+              exception: SerializationException
+            exp_annotations:
+              summary: svc-of-consent-authorization (squad open-finance) parked 3 outbox event(s) with SerializationException in the last 15 minutes; they stay unpublished until the squad replays or discards them.
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxEventsParked.md
+
+  - name: a relay without any parked series is a contract gap
+    interval: 1m
+    input_series:
+      - series: 'outbox_oldest_pending_age_seconds{namespace="payments",service_id="svc-pay-request-to-pay",app="request-to-pay-service",pod="q-1"}'
+        values: '0x120'
+      - series: 'outbox_oldest_pending_age_seconds{namespace="lending",squad="lending",service_id="svc-ln-loan-lifecycle",app="loan-lifecycle-service",pod="l-1"}'
+        values: '0x120'
+      - series: 'outbox_parked_rows{namespace="lending",squad="lending",service_id="svc-ln-loan-lifecycle",app="loan-lifecycle-service",pod="l-1"}'
+        values: '0x120'
+      - series: 'outbox_oldest_pending_age_seconds{namespace="open-finance",squad="open-finance",service_id="svc-of-consent-authorization",app="consent-authorization-service",pod="o-1"}'
+        values: '0x120'
+      - series: 'outbox_parked_events{namespace="open-finance",squad="open-finance",service_id="svc-of-consent-authorization",app="consent-authorization-service",pod="o-1"}'
+        values: '0x120'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: OutboxParkedSignalMissing
+        exp_alerts: []
+      - eval_time: 90m
+        alertname: OutboxParkedSignalMissing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              squad: payments
+              namespace: payments
+              service_id: svc-pay-request-to-pay
+            exp_annotations:
+              summary: svc-pay-request-to-pay (squad payments) runs an outbox relay but exports neither outbox_parked_events_total nor a parked gauge (outbox_parked_rows or outbox_parked_events); a parked event would not alert.
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxParkedSignalMissing.md
+
+  - name: a send that raced an operator park warns the owning squad, first event of a lazy counter included
+    interval: 1m
+    input_series:
+      # counter registered on the first such send at minute 5 (first sample already 1), a second at minute 30
+      - series: 'outbox_sent_while_parked_total{namespace="corebanking",service_id="svc-acc-accounts-ledger",app="accounts-ledger-service",pod="acc-1"}'
+        values: '_ _ _ _ _ 1x24 2x10'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: OutboxSentWhileParked
+        exp_alerts:
+          - exp_labels: &sent-while-parked
+              severity: warning
+              squad: corebanking
+              namespace: corebanking
+              service_id: svc-acc-accounts-ledger
+            exp_annotations:
+              summary: svc-acc-accounts-ledger (squad corebanking) sent 1 outbox event(s) to Kafka while an operator had parked them, in the last 15 minutes; replay those rows, never discard them.
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxSentWhileParked.md
+      - eval_time: 25m
+        alertname: OutboxSentWhileParked
+        exp_alerts: []
+      - eval_time: 31m
+        alertname: OutboxSentWhileParked
+        exp_alerts:
+          - exp_labels: *sent-while-parked
+            exp_annotations:
+              summary: svc-acc-accounts-ledger (squad corebanking) sent 1 outbox event(s) to Kafka while an operator had parked them, in the last 15 minutes; replay those rows, never discard them.
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxSentWhileParked.md
+
+  - name: an operator discard request the relay has not carried out for 10 minutes warns, once for all replicas
+    interval: 1m
+    input_series:
+      # both replicas report the oldest waiting request (table-wide); a request made at minute 5, carried out at minute 26
+      - series: 'outbox_discard_pending_age_seconds{namespace="corebanking",squad="corebanking",service_id="svc-acc-accounts-ledger",app="accounts-ledger-service",pod="acc-1"}'
+        values: '0x4 0+60x20 0x5'
+      - series: 'outbox_discard_pending_age_seconds{namespace="corebanking",squad="corebanking",service_id="svc-acc-accounts-ledger",app="accounts-ledger-service",pod="acc-2"}'
+        values: '0x4 0+60x20 0x5'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: OutboxDiscardPending
+        exp_alerts: []
+      - eval_time: 22m
+        alertname: OutboxDiscardPending
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              squad: corebanking
+              namespace: corebanking
+              service_id: svc-acc-accounts-ledger
+            exp_annotations:
+              summary: svc-acc-accounts-ledger (squad corebanking) has an operator's outbox discard request waiting for 17m 0s; the relay has not carried it out.
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxDiscardPending.md
+      - eval_time: 28m
+        alertname: OutboxDiscardPending
+        exp_alerts: []
+
+  - name: every outbox discard an operator requested is reported to the owning squad
+    interval: 1m
+    input_series:
+      # counter registered on the first discard at minute 3
+      - series: 'outbox_discarded_events_total{namespace="corebanking",squad="corebanking",service_id="svc-acc-accounts-ledger",app="accounts-ledger-service",pod="acc-1"}'
+        values: '_ _ _ 1x30'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: OutboxEventsDiscarded
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              team: security
+              squad: corebanking
+              namespace: corebanking
+              service_id: svc-acc-accounts-ledger
+            exp_annotations:
+              summary: svc-acc-accounts-ledger (squad corebanking) discarded 1 parked outbox event(s) at an operator's request in the last 15 minutes; they were never published (see outbox_discard_audit).
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxEventsDiscarded.md
+      - eval_time: 25m
+        alertname: OutboxEventsDiscarded
+        exp_alerts: []
+
+  # A lazy counter that comes back on the same pod after a container restart keeps
+  # its labels, so it is not a new series; the pod's process start time
+  # (Micrometer process_start_time_seconds) tells the rules it restarted.
+  - name: a lazy counter that comes back on the same pod after a restart alerts (event 10 minutes after the restart)
+    interval: 1m
+    input_series:
+      # app container restarted at minute 60 (process start 3600 s); the counter was 1, then its first new event at minute 70
+      - series: 'process_start_time_seconds{namespace="corebanking",squad="corebanking",service_id="svc-acc-accounts-ledger",app="accounts-ledger-service",pod="acc-1"}'
+        values: '0x59 stale 3600x60'
+      - series: 'outbox_sent_while_parked_total{namespace="corebanking",squad="corebanking",service_id="svc-acc-accounts-ledger",app="accounts-ledger-service",pod="acc-1"}'
+        values: '1x59 stale _x9 1x50'
+    alert_rule_test:
+      - eval_time: 69m
+        alertname: OutboxSentWhileParked
+        exp_alerts: []
+      - eval_time: 70m
+        alertname: OutboxSentWhileParked
+        exp_alerts:
+          - exp_labels: *sent-while-parked
+            exp_annotations:
+              summary: svc-acc-accounts-ledger (squad corebanking) sent 1 outbox event(s) to Kafka while an operator had parked them, in the last 15 minutes; replay those rows, never discard them.
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxSentWhileParked.md
+      - eval_time: 86m
+        alertname: OutboxSentWhileParked
+        exp_alerts: []
+
+  - name: a lazy counter that comes back on the same pod alerts however long after the restart its first event comes
+    interval: 1m
+    input_series:
+      - series: 'process_start_time_seconds{namespace="corebanking",squad="corebanking",service_id="svc-acc-accounts-ledger",app="accounts-ledger-service",pod="acc-1"}'
+        values: '0x59 stale 3600x80'
+      - series: 'process_start_time_seconds{namespace="corebanking",squad="corebanking",service_id="svc-acc-accounts-ledger",app="accounts-ledger-service",pod="acc-2"}'
+        values: '0x59 stale 3600x80'
+      # acc-1: 4 discards before the restart at minute 60, the next one 30 minutes later
+      - series: 'outbox_discarded_events_total{namespace="corebanking",squad="corebanking",service_id="svc-acc-accounts-ledger",app="accounts-ledger-service",pod="acc-1"}'
+        values: '4x59 stale _x29 1x40'
+      # acc-2: 4 sends while parked before the restart, the next one 17 minutes later (alerts within 5 minutes)
+      - series: 'outbox_sent_while_parked_total{namespace="corebanking",squad="corebanking",service_id="svc-acc-accounts-ledger",app="accounts-ledger-service",pod="acc-2"}'
+        values: '4x59 stale _x16 1x50'
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: OutboxEventsDiscarded
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              team: security
+              squad: corebanking
+              namespace: corebanking
+              service_id: svc-acc-accounts-ledger
+            exp_annotations:
+              summary: svc-acc-accounts-ledger (squad corebanking) discarded 1 parked outbox event(s) at an operator's request in the last 15 minutes; they were never published (see outbox_discard_audit).
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxEventsDiscarded.md
+      - eval_time: 82m
+        alertname: OutboxSentWhileParked
+        exp_alerts:
+          - exp_labels: *sent-while-parked
+            exp_annotations:
+              summary: svc-acc-accounts-ledger (squad corebanking) sent 1 outbox event(s) to Kafka while an operator had parked them, in the last 15 minutes; replay those rows, never discard them.
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxSentWhileParked.md
+
+  - name: one missed scrape on a pod that restarted within the hour does not make its counter look new
+    interval: 1m
+    input_series:
+      - series: 'process_start_time_seconds{namespace="corebanking",squad="corebanking",service_id="svc-acc-accounts-ledger",app="accounts-ledger-service",pod="acc-1"}'
+        values: '0x59 stale 3600x60'
+      # restarted at minute 60, first new discard at minute 62 (alerts), one failed scrape at minute 85
+      - series: 'outbox_discarded_events_total{namespace="corebanking",squad="corebanking",service_id="svc-acc-accounts-ledger",app="accounts-ledger-service",pod="acc-1"}'
+        values: '4x59 stale _ 1x22 stale 1x30'
+    alert_rule_test:
+      - eval_time: 62m
+        alertname: OutboxEventsDiscarded
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              team: security
+              squad: corebanking
+              namespace: corebanking
+              service_id: svc-acc-accounts-ledger
+            exp_annotations:
+              summary: svc-acc-accounts-ledger (squad corebanking) discarded 1 parked outbox event(s) at an operator's request in the last 15 minutes; they were never published (see outbox_discard_audit).
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxEventsDiscarded.md
+      - eval_time: 100m
+        alertname: OutboxEventsDiscarded
+        exp_alerts: []
+      - eval_time: 105m
+        alertname: OutboxEventsDiscarded
+        exp_alerts: []
+
+  - name: a service whose series are partly tagged with its squad still alerts, once, routed to the squad
+    interval: 1m
+    input_series:
+      # a rollout that adds the squad tag: acc-1 tags, acc-2 not yet (namespace corebanking fills it)
+      - series: 'outbox_discard_pending_age_seconds{namespace="corebanking",squad="corebanking",service_id="svc-acc-accounts-ledger",app="accounts-ledger-service",pod="acc-1"}'
+        values: '0x4 0+60x25'
+      - series: 'outbox_discard_pending_age_seconds{namespace="corebanking",service_id="svc-acc-accounts-ledger",app="accounts-ledger-service",pod="acc-2"}'
+        values: '0x4 0+60x25'
+      - series: 'outbox_oldest_pending_age_seconds{namespace="corebanking",squad="corebanking",service_id="svc-acc-accounts-ledger",app="accounts-ledger-service",pod="acc-1"}'
+        values: '0+60x30'
+      - series: 'outbox_oldest_pending_age_seconds{namespace="corebanking",service_id="svc-acc-accounts-ledger",app="accounts-ledger-service",pod="acc-2"}'
+        values: '0+60x30'
+      - series: 'outbox_discarded_events_total{namespace="corebanking",squad="corebanking",service_id="svc-acc-accounts-ledger",app="accounts-ledger-service",pod="acc-1"}'
+        values: '_ _ _ 1x30'
+      - series: 'outbox_discarded_events_total{namespace="corebanking",service_id="svc-acc-accounts-ledger",app="accounts-ledger-service",pod="acc-2"}'
+        values: '_ _ _ 2x30'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: OutboxEventsDiscarded
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              team: security
+              squad: corebanking
+              namespace: corebanking
+              service_id: svc-acc-accounts-ledger
+            exp_annotations:
+              summary: svc-acc-accounts-ledger (squad corebanking) discarded 3 parked outbox event(s) at an operator's request in the last 15 minutes; they were never published (see outbox_discard_audit).
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxEventsDiscarded.md
+      - eval_time: 22m
+        alertname: OutboxDiscardPending
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              squad: corebanking
+              namespace: corebanking
+              service_id: svc-acc-accounts-ledger
+            exp_annotations:
+              summary: svc-acc-accounts-ledger (squad corebanking) has an operator's outbox discard request waiting for 17m 0s; the relay has not carried it out.
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxDiscardPending.md
+      - eval_time: 21m
+        alertname: OutboxRelayStalled
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              squad: corebanking
+              namespace: corebanking
+              service_id: svc-acc-accounts-ledger
+            exp_annotations:
+              summary: svc-acc-accounts-ledger (squad corebanking) has an outbox event pending for 21m 0s; domain events are not reaching Kafka.
+              description: The oldest unpublished outbox event is older than 15 minutes. Downstream contexts are working on stale state.
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxRelayStalled.md
+
+  - name: a consumer group stuck on a partition pages the squad of the consuming service
+    interval: 1m
+    input_series:
+      # consume-only open-finance service, transient DB error retried forever: time lag grows
+      - series: 'aws_kafka_estimated_max_time_lag_maximum{dimension_Cluster_Name="fbx-msk",dimension_Consumer_Group="cg.svc-of-personal-financial-data.consent-projection.v1",dimension_Topic="evt.of.consent.v1"}'
+        values: '0+60x25'
+      - series: 'up{namespace="open-finance",service_id="svc-of-personal-financial-data",pod="o-1"}'
+        values: '1x25'
+      # healthy group: a few seconds behind
+      - series: 'aws_kafka_estimated_max_time_lag_maximum{dimension_Cluster_Name="fbx-msk",dimension_Consumer_Group="cg.svc-ln-loan-lifecycle.loan-repayment-allocation.v1",dimension_Topic="evt.pay.payment.v1"}'
+        values: '3x25'
+      - series: 'up{namespace="lending",service_id="svc-ln-loan-lifecycle",pod="l-1"}'
+        values: '1x25'
+      # consume-only service whose metrics carry a squad tag: the tag wins
+      - series: 'aws_kafka_estimated_max_time_lag_maximum{dimension_Cluster_Name="fbx-msk",dimension_Consumer_Group="cg.svc-of-business-financial-data.consent-projection.v1",dimension_Topic="evt.of.consent.v1"}'
+        values: '0+60x25'
+      - series: 'up{namespace="open-finance-corporate",service_id="svc-of-business-financial-data",pod="b-1"}'
+        values: '1x25'
+      - series: 'process_uptime_seconds{namespace="open-finance-corporate",squad="open-finance",service_id="svc-of-business-financial-data",app="business-financial-data-service",pod="b-1"}'
+        values: '100+60x25'
+      # group whose service exposes no metrics (yet): still alerts, without a squad
+      - series: 'aws_kafka_estimated_max_time_lag_maximum{dimension_Cluster_Name="fbx-msk",dimension_Consumer_Group="cg.svc-of-banking-metadata.consent-projection.v1",dimension_Topic="evt.of.consent.v1"}'
+        values: '0+60x25'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: KafkaConsumerGroupStuck
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              squad: open-finance
+              namespace: open-finance
+              service_id: svc-of-personal-financial-data
+              dimension_Cluster_Name: fbx-msk
+              dimension_Consumer_Group: cg.svc-of-personal-financial-data.consent-projection.v1
+              dimension_Topic: evt.of.consent.v1
+            exp_annotations:
+              summary: Consumer group cg.svc-of-personal-financial-data.consent-projection.v1 (squad open-finance) is 25m 0s behind on evt.of.consent.v1; a partition is probably blocked.
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/KafkaConsumerGroupStuck.md
+          - exp_labels:
+              severity: critical
+              squad: open-finance
+              namespace: open-finance-corporate
+              service_id: svc-of-business-financial-data
+              dimension_Cluster_Name: fbx-msk
+              dimension_Consumer_Group: cg.svc-of-business-financial-data.consent-projection.v1
+              dimension_Topic: evt.of.consent.v1
+            exp_annotations:
+              summary: Consumer group cg.svc-of-business-financial-data.consent-projection.v1 (squad open-finance) is 25m 0s behind on evt.of.consent.v1; a partition is probably blocked.
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/KafkaConsumerGroupStuck.md
+          - exp_labels:
+              severity: critical
+              service_id: svc-of-banking-metadata
+              dimension_Cluster_Name: fbx-msk
+              dimension_Consumer_Group: cg.svc-of-banking-metadata.consent-projection.v1
+              dimension_Topic: evt.of.consent.v1
+            exp_annotations:
+              summary: Consumer group cg.svc-of-banking-metadata.consent-projection.v1 is 25m 0s behind on evt.of.consent.v1; a partition is probably blocked.
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/KafkaConsumerGroupStuck.md
+
+  - name: plaintext traffic into a STRICT workload is critical
+    interval: 1m
+    input_series:
+      - series: 'istio_requests_total{reporter="destination",destination_workload_namespace="lending",destination_workload="loan-lifecycle-service",connection_security_policy="none",response_code="200",response_flags="-"}'
+        values: '0+10x15'
+      - series: 'istio_requests_total{reporter="destination",destination_workload_namespace="customer",destination_workload="customer-profile-kyc-service",connection_security_policy="mutual_tls",response_code="200",response_flags="-"}'
+        values: '0+10x15'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: MeshPlaintextTrafficAccepted
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              destination_workload_namespace: lending
+              destination_workload: loan-lifecycle-service
+            exp_annotations:
+              summary: lending/loan-lifecycle-service accepts traffic that is not mutual TLS.
+              description: Mesh-wide STRICT mTLS should make this impossible; a PeerAuthentication or sidecar opt-out weakened it.
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/MeshPlaintextTrafficAccepted.md
+
+  - name: the ledger up for an hour with no outbox series (relay off) warns corebanking; with the series it does not
+    interval: 1m
+    input_series:
+      - series: 'up{namespace="corebanking",service_id="svc-acc-accounts-ledger",pod="acc-1"}'
+        values: '1x120'
+      - series: 'up{namespace="corebanking",service_id="svc-acc-accounts-ledger",pod="acc-2"}'
+        values: '1x120'
+      # relay on from minute 90: the gauge appears and the alert resolves
+      - series: 'outbox_oldest_pending_age_seconds{namespace="corebanking",squad="corebanking",service_id="svc-acc-accounts-ledger",app="accounts-ledger-service",pod="acc-1"}'
+        values: '_x90 0x30'
+      # another service without outbox series is not this alert's business
+      - series: 'up{namespace="customer",service_id="svc-cus-profile-kyc",pod="c-1"}'
+        values: '1x120'
+    alert_rule_test:
+      - eval_time: 59m
+        alertname: OutboxSeriesMissing
+        exp_alerts: []
+      - eval_time: 61m
+        alertname: OutboxSeriesMissing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              squad: corebanking
+              namespace: corebanking
+              service_id: svc-acc-accounts-ledger
+            exp_annotations:
+              summary: svc-acc-accounts-ledger is up but exports no outbox series; its relay is off (Helm OUTBOX_RELAY_ENABLED), so its account events are not published and no outbox alert can fire for it.
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OutboxSeriesMissing.md
+      - eval_time: 95m
+        alertname: OutboxSeriesMissing
+        exp_alerts: []

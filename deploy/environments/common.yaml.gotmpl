@@ -1,0 +1,8 @@
+# Values every environment needs, resolved at deploy time from the pipeline's
+# environment (never committed): AWS account, EKS cluster, region, hosts.
+awsAccountId: {{ requiredEnv "FBX_AWS_ACCOUNT_ID" | quote }}
+awsRegion: {{ env "FBX_AWS_REGION" | default "me-central-1" | quote }}
+clusterName: {{ requiredEnv "FBX_EKS_CLUSTER_NAME" | quote }}
+identityHost: {{ requiredEnv "FBX_IDENTITY_HOST" | quote }}
+amp:
+  workspaceId: {{ env "FBX_AMP_WORKSPACE_ID" | quote }}

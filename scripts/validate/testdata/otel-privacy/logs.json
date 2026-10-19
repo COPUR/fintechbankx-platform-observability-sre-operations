@@ -1,0 +1,1408 @@
+{
+ "resourceLogs": [
+  {
+   "resource": {
+    "attributes": [
+     {
+      "key": "service.name",
+      "value": {
+       "stringValue": "svc-cus-profile-kyc"
+      }
+     }
+    ]
+   },
+   "scopeLogs": [
+    {
+     "logRecords": [
+      {
+       "timeUnixNano": "1791441431000000000",
+       "body": {
+        "stringValue": "2026-10-08 11:24:48 INFO GET /api/v1/customers/CUST-0A1B2C3D/accounts/123456 x-fapi-interaction-id=11111111-2222-4333-8444-555555555555 payment /api/v1/payments/0f8fad5b-d9cb-469f-a165-70867728950e payer GB82WEST12345698765432 card 4111-1111-1111-1111 mail jane.doe@example.test intl +44 20 7946 0958 uae 971 50 123 4567 eid 784-1990-1234567-1 auth Bearer abc.def-123 proof DPoP xyz~1 id_token eyJhbGciOiJub25l.eyJzdWIiOiJ4In0.c2ln cust CUST-0A1B2C3D took 1791441431000ms port 8443"
+       },
+       "attributes": [
+        {
+         "key": "fbx.test.case",
+         "value": {
+          "stringValue": "string-body"
+         }
+        },
+        {
+         "key": "customer",
+         "value": {
+          "stringValue": "CUST-00012345"
+         }
+        },
+        {
+         "key": "fbx.correlation_id",
+         "value": {
+          "stringValue": "0f8fad5b-d9cb-469f-a165-70867728950e"
+         }
+        },
+        {
+         "key": "fbx.note",
+         "value": {
+          "stringValue": "payer GB82WEST12345698765432 card 4111-1111-1111-1111 mail jane.doe@example.test intl +44 20 7946 0958 uae 971 50 123 4567 eid 784-1990-1234567-1 auth Bearer abc.def-123 proof DPoP xyz~1 id_token eyJhbGciOiJub25l.eyJzdWIiOiJ4In0.c2ln cust CUST-0A1B2C3D"
+         }
+        }
+       ]
+      },
+      {
+       "timeUnixNano": "1791441431000000000",
+       "body": {
+        "kvlistValue": {
+         "values": [
+          {
+           "key": "msg",
+           "value": {
+            "stringValue": "structured CUST-0A1B2C3D"
+           }
+          },
+          {
+           "key": "payer",
+           "value": {
+            "stringValue": "GB82WEST12345698765432"
+           }
+          },
+          {
+           "key": "card",
+           "value": {
+            "stringValue": "5500 0000 0000 0004"
+           }
+          },
+          {
+           "key": "mail",
+           "value": {
+            "stringValue": "jane.doe@example.test"
+           }
+          },
+          {
+           "key": "intl",
+           "value": {
+            "stringValue": "+44 20 7946 0958"
+           }
+          },
+          {
+           "key": "uae",
+           "value": {
+            "stringValue": "971 50 123 4567"
+           }
+          },
+          {
+           "key": "eid",
+           "value": {
+            "stringValue": "784-1990-1234567-1"
+           }
+          },
+          {
+           "key": "auth",
+           "value": {
+            "stringValue": "Bearer abc.def-123"
+           }
+          },
+          {
+           "key": "token",
+           "value": {
+            "stringValue": "eyJhbGciOiJub25l.eyJzdWIiOiJ4In0.c2ln"
+           }
+          }
+         ]
+        }
+       },
+       "attributes": [
+        {
+         "key": "fbx.test.case",
+         "value": {
+          "stringValue": "map-body"
+         }
+        },
+        {
+         "key": "payer.account",
+         "value": {
+          "stringValue": "GB82WEST12345698765432"
+         }
+        },
+        {
+         "key": "card.number",
+         "value": {
+          "stringValue": "5500-0000-0000-0004"
+         }
+        },
+        {
+         "key": "contact",
+         "value": {
+          "stringValue": "jane.doe@example.test"
+         }
+        }
+       ]
+      },
+      {
+       "timeUnixNano": "1791441431000000000",
+       "body": {
+        "stringValue": "{\"start_time\":\"2026-10-08T11:24:48.000Z\",\"method\":\"GET\",\"path\":\"/api/v1/customers/CUST-0A1B2C3D/accounts?iban=GB82WEST12345698765432&email=jane.doe%40example.test&phone=%2B971501234567\",\"protocol\":\"HTTP/2\",\"response_code\":200,\"x_forwarded_for\":\"203.0.113.7, 10.0.0.1\",\"downstream_remote_address\":\"203.0.113.7:51234\",\"x_request_id\":\"0f8fad5b-d9cb-469f-a165-70867728950e\",\"authority\":\"api.example.test\",\"upstream_host\":\"10.0.3.4:8080\"}"
+       },
+       "attributes": [
+        {
+         "key": "fbx.test.case",
+         "value": {
+          "stringValue": "envoy-access"
+         }
+        }
+       ]
+      },
+      {
+       "timeUnixNano": "1791441431000000000",
+       "body": {
+        "stringValue": "attribute deletion"
+       },
+       "attributes": [
+        {
+         "key": "fbx.test.case",
+         "value": {
+          "stringValue": "deleted-keys"
+         }
+        },
+        {
+         "key": "http.request.header.authorization",
+         "value": {
+          "arrayValue": {
+           "values": [
+            {
+             "stringValue": "Bearer eyJhbGciOiJub25l.eyJzdWIiOiJ4In0.c2ln"
+            }
+           ]
+          }
+         }
+        },
+        {
+         "key": "http.request.header.dpop",
+         "value": {
+          "arrayValue": {
+           "values": [
+            {
+             "stringValue": "secret-dpop"
+            }
+           ]
+          }
+         }
+        },
+        {
+         "key": "http.request.header.cookie",
+         "value": {
+          "arrayValue": {
+           "values": [
+            {
+             "stringValue": "secret-cookie"
+            }
+           ]
+          }
+         }
+        },
+        {
+         "key": "http.request.header.set-cookie",
+         "value": {
+          "arrayValue": {
+           "values": [
+            {
+             "stringValue": "secret-set-cookie"
+            }
+           ]
+          }
+         }
+        },
+        {
+         "key": "http.request.header.x-api-key",
+         "value": {
+          "arrayValue": {
+           "values": [
+            {
+             "stringValue": "secret-x-api-key"
+            }
+           ]
+          }
+         }
+        },
+        {
+         "key": "http.request.header.proxy-authorization",
+         "value": {
+          "arrayValue": {
+           "values": [
+            {
+             "stringValue": "Bearer eyJhbGciOiJub25l.eyJzdWIiOiJ4In0.c2ln"
+            }
+           ]
+          }
+         }
+        },
+        {
+         "key": "http.response.header.authorization",
+         "value": {
+          "arrayValue": {
+           "values": [
+            {
+             "stringValue": "Bearer eyJhbGciOiJub25l.eyJzdWIiOiJ4In0.c2ln"
+            }
+           ]
+          }
+         }
+        },
+        {
+         "key": "http.response.header.dpop",
+         "value": {
+          "arrayValue": {
+           "values": [
+            {
+             "stringValue": "secret-dpop"
+            }
+           ]
+          }
+         }
+        },
+        {
+         "key": "http.response.header.cookie",
+         "value": {
+          "arrayValue": {
+           "values": [
+            {
+             "stringValue": "secret-cookie"
+            }
+           ]
+          }
+         }
+        },
+        {
+         "key": "http.response.header.set-cookie",
+         "value": {
+          "arrayValue": {
+           "values": [
+            {
+             "stringValue": "secret-set-cookie"
+            }
+           ]
+          }
+         }
+        },
+        {
+         "key": "http.response.header.x-api-key",
+         "value": {
+          "arrayValue": {
+           "values": [
+            {
+             "stringValue": "secret-x-api-key"
+            }
+           ]
+          }
+         }
+        },
+        {
+         "key": "http.response.header.proxy-authorization",
+         "value": {
+          "arrayValue": {
+           "values": [
+            {
+             "stringValue": "Bearer eyJhbGciOiJub25l.eyJzdWIiOiJ4In0.c2ln"
+            }
+           ]
+          }
+         }
+        },
+        {
+         "key": "phone",
+         "value": {
+          "stringValue": "+971501234567"
+         }
+        },
+        {
+         "key": "phone_number",
+         "value": {
+          "stringValue": "+971501234567"
+         }
+        },
+        {
+         "key": "mobile",
+         "value": {
+          "stringValue": "+971501234567"
+         }
+        },
+        {
+         "key": "email",
+         "value": {
+          "stringValue": "jane.doe@example.test"
+         }
+        },
+        {
+         "key": "emirates_id",
+         "value": {
+          "stringValue": "784-1990-1234567-1"
+         }
+        },
+        {
+         "key": "national_identity_number",
+         "value": {
+          "stringValue": "784-1990-1234567-1"
+         }
+        },
+        {
+         "key": "customerId",
+         "value": {
+          "stringValue": "CUST-0A1B2C3D"
+         }
+        },
+        {
+         "key": "accountNumber",
+         "value": {
+          "stringValue": "CUST-0A1B2C3D"
+         }
+        },
+        {
+         "key": "account.id",
+         "value": {
+          "stringValue": "CUST-0A1B2C3D"
+         }
+        },
+        {
+         "key": "customer.id",
+         "value": {
+          "stringValue": "CUST-0A1B2C3D"
+         }
+        },
+        {
+         "key": "customer_id",
+         "value": {
+          "stringValue": "CUST-0A1B2C3D"
+         }
+        },
+        {
+         "key": "account_id",
+         "value": {
+          "stringValue": "CUST-0A1B2C3D"
+         }
+        },
+        {
+         "key": "iban",
+         "value": {
+          "stringValue": "CUST-0A1B2C3D"
+         }
+        },
+        {
+         "key": "payment.id",
+         "value": {
+          "stringValue": "CUST-0A1B2C3D"
+         }
+        },
+        {
+         "key": "payment_id",
+         "value": {
+          "stringValue": "CUST-0A1B2C3D"
+         }
+        },
+        {
+         "key": "authorization",
+         "value": {
+          "stringValue": "secret-authorization"
+         }
+        },
+        {
+         "key": "dpop",
+         "value": {
+          "stringValue": "secret-dpop"
+         }
+        },
+        {
+         "key": "cookie",
+         "value": {
+          "stringValue": "secret-cookie"
+         }
+        },
+        {
+         "key": "set-cookie",
+         "value": {
+          "stringValue": "secret-set-cookie"
+         }
+        },
+        {
+         "key": "x-api-key",
+         "value": {
+          "stringValue": "secret-x-api-key"
+         }
+        },
+        {
+         "key": "proxy-authorization",
+         "value": {
+          "stringValue": "secret-proxy-authorization"
+         }
+        },
+        {
+         "key": "http.request.header.Authorization",
+         "value": {
+          "stringValue": "Bearer abc"
+         }
+        },
+        {
+         "key": "Cookie",
+         "value": {
+          "stringValue": "SESSION=x"
+         }
+        },
+        {
+         "key": "phoneNumber",
+         "value": {
+          "stringValue": "0501234567"
+         }
+        },
+        {
+         "key": "customerID",
+         "value": {
+          "stringValue": "CUST-001"
+         }
+        }
+       ]
+      },
+      {
+       "timeUnixNano": "1791441431000000000",
+       "body": {
+        "stringValue": "{\"timestamp\":\"2026-10-08T11:24:48.000Z\",\"sequence\":7,\"loggerClassName\":\"org.jboss.logging.Logger\",\"loggerName\":\"org.keycloak.events\",\"level\":\"INFO\",\"message\":\"operationType=\\\"UPDATE\\\", realmId=\\\"00000000-0000-4000-8000-000000000001\\\", realmName=\\\"fintechbankx\\\", clientId=\\\"00000000-0000-4000-8000-0000000000c1\\\", userId=\\\"00000000-0000-4000-8000-0000000000a1\\\", ipAddress=\\\"127.0.0.6\\\", resourceType=\\\"USER\\\", resourcePath=\\\"users/0f8fad5b-d9cb-469f-a165-70867728950e\\\", representation=\\\"{\\\\\\\"username\\\\\\\":\\\\\\\"parity.customer\\\\\\\",\\\\\\\"email\\\\\\\":\\\\\\\"parity.customer@example.test\\\\\\\",\\\\\\\"firstName\\\\\\\":\\\\\\\"Parity\\\\\\\",\\\\\\\"lastName\\\\\\\":\\\\\\\"O\\\\\\\\\\\\\\\"Brien Customer\\\\\\\",\\\\\\\"emailVerified\\\\\\\":true,\\\\\\\"attributes\\\\\\\":{\\\\\\\"customer_id\\\\\\\":[\\\\\\\"CUST-0A1B2C3D\\\\\\\"],\\\\\\\"locale\\\\\\\":[\\\\\\\"en\\\\\\\"]}}\\\"\",\"threadName\":\"executor-thread-1\",\"threadId\":27,\"mdc\":{},\"ndc\":\"\",\"hostName\":\"keycloak-0\",\"processName\":\"java\",\"processId\":1}"
+       },
+       "attributes": [
+        {
+         "key": "fbx.test.case",
+         "value": {
+          "stringValue": "keycloak-admin-event"
+         }
+        }
+       ]
+      },
+      {
+       "timeUnixNano": "1791441431000000000",
+       "body": {
+        "kvlistValue": {
+         "values": [
+          {
+           "key": "loggerName",
+           "value": {
+            "stringValue": "org.keycloak.events"
+           }
+          },
+          {
+           "key": "message",
+           "value": {
+            "stringValue": "operationType=\"UPDATE\", realmId=\"00000000-0000-4000-8000-000000000001\", realmName=\"fintechbankx\", clientId=\"00000000-0000-4000-8000-0000000000c1\", userId=\"00000000-0000-4000-8000-0000000000a1\", ipAddress=\"127.0.0.6\", resourceType=\"USER\", resourcePath=\"users/0f8fad5b-d9cb-469f-a165-70867728950e\", representation=\"{\\\"firstName\\\":\\\"\\\",\\\"lastName\\\":\\\"Customer\\\",\\\"federatedIdentities\\\":[{\\\"identityProvider\\\":\\\"external-idp\\\",\\\"userName\\\":\\\"parity.customer\\\"}]}\""
+           }
+          }
+         ]
+        }
+       },
+       "attributes": [
+        {
+         "key": "fbx.test.case",
+         "value": {
+          "stringValue": "keycloak-admin-event-map-body"
+         }
+        }
+       ]
+      },
+      {
+       "timeUnixNano": "1791441431000000000",
+       "body": {
+        "stringValue": "{\"logger\":\"com.bank.customer.Audit\",\"message\":\"representation=\\\\\\\"{\\\\\\\"firstName\\\\\\\":\\\\\\\"Parity\\\\\\\"}\\\\\\\"\"}"
+       },
+       "attributes": [
+        {
+         "key": "fbx.test.case",
+         "value": {
+          "stringValue": "not-keycloak-representation"
+         }
+        }
+       ]
+      },
+      {
+       "timeUnixNano": "1791441431000000000",
+       "body": {
+        "stringValue": "{\"timestamp\":\"2026-10-08T11:25:02.000Z\",\"sequence\":11,\"loggerClassName\":\"org.jboss.logging.Logger\",\"loggerName\":\"org.keycloak.events\",\"level\":\"INFO\",\"message\":\"type=\\\"LOGIN\\\", realmId=\\\"00000000-0000-4000-8000-000000000001\\\", realmName=\\\"fintechbankx\\\", clientId=\\\"fbx-retail-web\\\", userId=\\\"00000000-0000-4000-8000-0000000000a2\\\", sessionId=\\\"00000000-0000-4000-8000-0000000000b2\\\", ipAddress=\\\"127.0.0.6\\\", auth_method=\\\"openid-connect\\\", auth_type=\\\"code\\\", response_type=\\\"code\\\", redirect_uri=\\\"https://app.example.test/oauth/callback\\\", consent=\\\"no_consent_required\\\", code_id=\\\"00000000-0000-4000-8000-0000000000b2\\\", username=\\\"parity.customer\\\", response_mode=\\\"query\\\", authSessionParentId=\\\"00000000-0000-4000-8000-0000000000b2\\\", authSessionTabId=\\\"pQrStUvWxYz\\\"\",\"threadName\":\"executor-thread-2\",\"threadId\":31,\"mdc\":{},\"ndc\":\"\",\"hostName\":\"keycloak-1\",\"processName\":\"java\",\"processId\":1}"
+       },
+       "attributes": [
+        {
+         "key": "fbx.test.case",
+         "value": {
+          "stringValue": "keycloak-user-event-login"
+         }
+        }
+       ]
+      },
+      {
+       "timeUnixNano": "1791441431000000000",
+       "body": {
+        "stringValue": "{\"timestamp\":\"2026-10-08T11:25:02.000Z\",\"sequence\":12,\"loggerClassName\":\"org.jboss.logging.Logger\",\"loggerName\":\"org.keycloak.events\",\"level\":\"WARN\",\"message\":\"type=\\\"LOGIN_ERROR\\\", realmId=\\\"00000000-0000-4000-8000-000000000001\\\", realmName=\\\"fintechbankx\\\", clientId=\\\"fbx-retail-web\\\", userId=\\\"null\\\", ipAddress=\\\"127.0.0.6\\\", error=\\\"user_not_found\\\", auth_method=\\\"openid-connect\\\", auth_type=\\\"code\\\", response_type=\\\"code\\\", redirect_uri=\\\"https://app.example.test/oauth/callback\\\", code_id=\\\"00000000-0000-4000-8000-0000000000b3\\\", username=\\\"parity.o\\\\\\\"brien\\\", response_mode=\\\"query\\\", authSessionParentId=\\\"00000000-0000-4000-8000-0000000000b3\\\", authSessionTabId=\\\"aBcDeFgHiJk\\\"\",\"threadName\":\"executor-thread-2\",\"threadId\":31,\"mdc\":{},\"ndc\":\"\",\"hostName\":\"keycloak-1\",\"processName\":\"java\",\"processId\":1}"
+       },
+       "attributes": [
+        {
+         "key": "fbx.test.case",
+         "value": {
+          "stringValue": "keycloak-user-event-login-error"
+         }
+        }
+       ]
+      },
+      {
+       "timeUnixNano": "1791441431000000000",
+       "body": {
+        "stringValue": "{\"timestamp\":\"2026-10-08T11:25:02.000Z\",\"sequence\":13,\"loggerClassName\":\"org.jboss.logging.Logger\",\"loggerName\":\"org.keycloak.events\",\"level\":\"INFO\",\"message\":\"type=\\\"UPDATE_PROFILE\\\", realmId=\\\"00000000-0000-4000-8000-000000000001\\\", realmName=\\\"fintechbankx\\\", clientId=\\\"fbx-retail-web\\\", userId=\\\"00000000-0000-4000-8000-0000000000a2\\\", ipAddress=\\\"127.0.0.6\\\", auth_method=\\\"openid-connect\\\", context=\\\"ACCOUNT\\\", previous_first_name=\\\"Parity\\\", updated_first_name=\\\"Parita\\\", previous_last_name=\\\"O\\\\\\\"Brien\\\", updated_last_name=\\\"Customer\\\", previous_username=\\\"parity.customer\\\", updated_username=\\\"parita.customer\\\"\",\"threadName\":\"executor-thread-2\",\"threadId\":31,\"mdc\":{},\"ndc\":\"\",\"hostName\":\"keycloak-1\",\"processName\":\"java\",\"processId\":1}"
+       },
+       "attributes": [
+        {
+         "key": "fbx.test.case",
+         "value": {
+          "stringValue": "keycloak-user-event-update-profile"
+         }
+        }
+       ]
+      },
+      {
+       "timeUnixNano": "1791441431000000000",
+       "body": {
+        "stringValue": "{\"timestamp\":\"2026-10-08T11:25:03.000Z\",\"sequence\":14,\"loggerClassName\":\"org.jboss.logging.Logger\",\"loggerName\":\"org.keycloak.events\",\"level\":\"INFO\",\"message\":\"type=\\\"IMPERSONATE\\\", realmId=\\\"00000000-0000-4000-8000-000000000001\\\", realmName=\\\"fintechbankx\\\", clientId=\\\"null\\\", userId=\\\"00000000-0000-4000-8000-0000000000a2\\\", sessionId=\\\"00000000-0000-4000-8000-0000000000b4\\\", ipAddress=\\\"127.0.0.6\\\", impersonator_realm=\\\"master\\\", impersonator=\\\"staff.o\\\\\\\"operator\\\"\",\"threadName\":\"executor-thread-3\",\"threadId\":33,\"mdc\":{},\"ndc\":\"\",\"hostName\":\"keycloak-0\",\"processName\":\"java\",\"processId\":1}"
+       },
+       "attributes": [
+        {
+         "key": "fbx.test.case",
+         "value": {
+          "stringValue": "keycloak-user-event-impersonate"
+         }
+        }
+       ]
+      },
+      {
+       "timeUnixNano": "1791441431000000000",
+       "body": {
+        "kvlistValue": {
+         "values": [
+          {
+           "key": "loggerName",
+           "value": {
+            "stringValue": "org.keycloak.events"
+           }
+          },
+          {
+           "key": "level",
+           "value": {
+            "stringValue": "INFO"
+           }
+          },
+          {
+           "key": "message",
+           "value": {
+            "stringValue": "type=\"LOGIN\", realmId=\"00000000-0000-4000-8000-000000000001\", realmName=\"fintechbankx\", clientId=\"fbx-retail-web\", userId=\"00000000-0000-4000-8000-0000000000a2\", sessionId=\"00000000-0000-4000-8000-0000000000b2\", ipAddress=\"127.0.0.6\", auth_method=\"openid-connect\", auth_type=\"code\", response_type=\"code\", redirect_uri=\"https://app.example.test/oauth/callback\", consent=\"no_consent_required\", code_id=\"00000000-0000-4000-8000-0000000000b2\", username=\"parity.customer\", response_mode=\"query\", authSessionParentId=\"00000000-0000-4000-8000-0000000000b2\", authSessionTabId=\"pQrStUvWxYz\""
+           }
+          }
+         ]
+        }
+       },
+       "attributes": [
+        {
+         "key": "fbx.test.case",
+         "value": {
+          "stringValue": "keycloak-user-event-login-map-body"
+         }
+        }
+       ]
+      },
+      {
+       "timeUnixNano": "1791441431000000000",
+       "body": {
+        "kvlistValue": {
+         "values": [
+          {
+           "key": "loggerName",
+           "value": {
+            "stringValue": "org.keycloak.events"
+           }
+          },
+          {
+           "key": "level",
+           "value": {
+            "stringValue": "WARN"
+           }
+          },
+          {
+           "key": "message",
+           "value": {
+            "stringValue": "type=\"LOGIN_ERROR\", realmId=\"00000000-0000-4000-8000-000000000001\", realmName=\"fintechbankx\", clientId=\"fbx-retail-web\", userId=\"null\", ipAddress=\"127.0.0.6\", error=\"user_not_found\", auth_method=\"openid-connect\", auth_type=\"code\", response_type=\"code\", redirect_uri=\"https://app.example.test/oauth/callback\", code_id=\"00000000-0000-4000-8000-0000000000b3\", username=\"parity.o\\\"brien\", response_mode=\"query\", authSessionParentId=\"00000000-0000-4000-8000-0000000000b3\", authSessionTabId=\"aBcDeFgHiJk\""
+           }
+          }
+         ]
+        }
+       },
+       "attributes": [
+        {
+         "key": "fbx.test.case",
+         "value": {
+          "stringValue": "keycloak-user-event-login-error-map-body"
+         }
+        }
+       ]
+      },
+      {
+       "timeUnixNano": "1791441431000000000",
+       "body": {
+        "kvlistValue": {
+         "values": [
+          {
+           "key": "loggerName",
+           "value": {
+            "stringValue": "org.keycloak.events"
+           }
+          },
+          {
+           "key": "level",
+           "value": {
+            "stringValue": "INFO"
+           }
+          },
+          {
+           "key": "message",
+           "value": {
+            "stringValue": "type=\"IMPERSONATE\", realmId=\"00000000-0000-4000-8000-000000000001\", realmName=\"fintechbankx\", clientId=\"null\", userId=\"00000000-0000-4000-8000-0000000000a2\", sessionId=\"00000000-0000-4000-8000-0000000000b4\", ipAddress=\"127.0.0.6\", impersonator_realm=\"master\", impersonator=\"staff.operator\""
+           }
+          }
+         ]
+        }
+       },
+       "attributes": [
+        {
+         "key": "fbx.test.case",
+         "value": {
+          "stringValue": "keycloak-user-event-impersonate-map-body"
+         }
+        }
+       ]
+      },
+      {
+       "timeUnixNano": "1791441431000000000",
+       "body": {
+        "stringValue": "{\"logger\":\"com.bank.customer.Audit\",\"message\":\"username=\\\"parity.customer\\\"\"}"
+       },
+       "attributes": [
+        {
+         "key": "fbx.test.case",
+         "value": {
+          "stringValue": "not-keycloak-user-event"
+         }
+        }
+       ]
+      },
+      {
+       "timeUnixNano": "1791441431000000000",
+       "body": {
+        "kvlistValue": {
+         "values": [
+          {
+           "key": "loggerName",
+           "value": {
+            "stringValue": "com.bank.customer.Audit"
+           }
+          },
+          {
+           "key": "message",
+           "value": {
+            "stringValue": "username=\"parity.customer\""
+           }
+          }
+         ]
+        }
+       },
+       "attributes": [
+        {
+         "key": "fbx.test.case",
+         "value": {
+          "stringValue": "not-keycloak-user-event-map-body"
+         }
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "resource": {
+    "attributes": [
+     {
+      "key": "service.name",
+      "value": {
+       "stringValue": "svc-pay-initiation-settlement"
+      }
+     },
+     {
+      "key": "k8s.namespace.name",
+      "value": {
+       "stringValue": "payments"
+      }
+     },
+     {
+      "key": "enduser.id",
+      "value": {
+       "stringValue": "CUST-0A1B2C3D"
+      }
+     },
+     {
+      "key": "customer.id",
+      "value": {
+       "stringValue": "CUST-0A1B2C3D"
+      }
+     },
+     {
+      "key": "fbx.note",
+      "value": {
+       "stringValue": "payer GB82WEST12345698765432 card 4111-1111-1111-1111 mail jane.doe@example.test intl +44 20 7946 0958 uae 971 50 123 4567 eid 784-1990-1234567-1 auth Bearer abc.def-123 proof DPoP xyz~1 id_token eyJhbGciOiJub25l.eyJzdWIiOiJ4In0.c2ln cust CUST-0A1B2C3D"
+      }
+     },
+     {
+      "key": "fbx.secrets",
+      "value": {
+       "stringValue": "basic Basic dXNlcjpwYXNzd29yZA== form grant_type=authorization_code&code=SplxlOBeZQQYbYS6WxSbIA&client_secret=Zx9vQ2wE&password=hunter2&client_assertion=opaque-assertion&refresh_token=r1-opaque cookie SESSION=s3cr3tvalue; JSESSIONID=ABC123def key x-api-key: k-live-123 status code=500 local 050 123 4567 or 0501234567 dial 00971501234567 iban ae070331234567890123456 iban16 BE68539007547034 trace ae12f0e1d2c3b4a5968778695a4b3c2d amex 3782 822463 10005 hdr Set-Cookie: theme=dark; XSRF-TOKEN=abc123"
+      }
+     }
+    ]
+   },
+   "scopeLogs": [
+    {
+     "scope": {
+      "name": "com.fintechbankx.payments.audit",
+      "version": "1.4.2",
+      "attributes": [
+       {
+        "key": "fbx.note",
+        "value": {
+         "stringValue": "payer GB82WEST12345698765432 card 4111-1111-1111-1111 mail jane.doe@example.test intl +44 20 7946 0958 uae 971 50 123 4567 eid 784-1990-1234567-1 auth Bearer abc.def-123 proof DPoP xyz~1 id_token eyJhbGciOiJub25l.eyJzdWIiOiJ4In0.c2ln cust CUST-0A1B2C3D"
+        }
+       },
+       {
+        "key": "fbx.secrets",
+        "value": {
+         "stringValue": "basic Basic dXNlcjpwYXNzd29yZA== form grant_type=authorization_code&code=SplxlOBeZQQYbYS6WxSbIA&client_secret=Zx9vQ2wE&password=hunter2&client_assertion=opaque-assertion&refresh_token=r1-opaque cookie SESSION=s3cr3tvalue; JSESSIONID=ABC123def key x-api-key: k-live-123 status code=500 local 050 123 4567 or 0501234567 dial 00971501234567 iban ae070331234567890123456 iban16 BE68539007547034 trace ae12f0e1d2c3b4a5968778695a4b3c2d amex 3782 822463 10005 hdr Set-Cookie: theme=dark; XSRF-TOKEN=abc123"
+        }
+       },
+       {
+        "key": "fbx.ids",
+        "value": {
+         "stringValue": "pod 66401168-2036-4418-b855-4f3b65b0e73b card 4111111111111111 instance 97150123-4567-4a2b-9c3d-5e6f7a8b9c0d upper 51234567-8901-4234-A567-89ABCDEF0123"
+        }
+       }
+      ]
+     },
+     "logRecords": [
+      {
+       "timeUnixNano": "1791441431000000000",
+       "body": {
+        "stringValue": "basic Basic dXNlcjpwYXNzd29yZA== form grant_type=authorization_code&code=SplxlOBeZQQYbYS6WxSbIA&client_secret=Zx9vQ2wE&password=hunter2&client_assertion=opaque-assertion&refresh_token=r1-opaque cookie SESSION=s3cr3tvalue; JSESSIONID=ABC123def key x-api-key: k-live-123 status code=500 local 050 123 4567 or 0501234567 dial 00971501234567 iban ae070331234567890123456 iban16 BE68539007547034 trace ae12f0e1d2c3b4a5968778695a4b3c2d amex 3782 822463 10005 hdr Set-Cookie: theme=dark; XSRF-TOKEN=abc123"
+       },
+       "attributes": [
+        {
+         "key": "fbx.test.case",
+         "value": {
+          "stringValue": "credentials-string-body"
+         }
+        },
+        {
+         "key": "fbx.secrets",
+         "value": {
+          "stringValue": "basic Basic dXNlcjpwYXNzd29yZA== form grant_type=authorization_code&code=SplxlOBeZQQYbYS6WxSbIA&client_secret=Zx9vQ2wE&password=hunter2&client_assertion=opaque-assertion&refresh_token=r1-opaque cookie SESSION=s3cr3tvalue; JSESSIONID=ABC123def key x-api-key: k-live-123 status code=500 local 050 123 4567 or 0501234567 dial 00971501234567 iban ae070331234567890123456 iban16 BE68539007547034 trace ae12f0e1d2c3b4a5968778695a4b3c2d amex 3782 822463 10005 hdr Set-Cookie: theme=dark; XSRF-TOKEN=abc123"
+         }
+        }
+       ]
+      },
+      {
+       "timeUnixNano": "1791441431000000000",
+       "body": {
+        "kvlistValue": {
+         "values": [
+          {
+           "key": "msg",
+           "value": {
+            "stringValue": "nested"
+           }
+          },
+          {
+           "key": "request",
+           "value": {
+            "kvlistValue": {
+             "values": [
+              {
+               "key": "note",
+               "value": {
+                "stringValue": "basic Basic dXNlcjpwYXNzd29yZA== form grant_type=authorization_code&code=SplxlOBeZQQYbYS6WxSbIA&client_secret=Zx9vQ2wE&password=hunter2&client_assertion=opaque-assertion&refresh_token=r1-opaque cookie SESSION=s3cr3tvalue; JSESSIONID=ABC123def key x-api-key: k-live-123 status code=500 local 050 123 4567 or 0501234567 dial 00971501234567 iban ae070331234567890123456 iban16 BE68539007547034 trace ae12f0e1d2c3b4a5968778695a4b3c2d amex 3782 822463 10005 hdr Set-Cookie: theme=dark; XSRF-TOKEN=abc123"
+               }
+              },
+              {
+               "key": "headers",
+               "value": {
+                "kvlistValue": {
+                 "values": [
+                  {
+                   "key": "x-trace",
+                   "value": {
+                    "stringValue": "ok"
+                   }
+                  }
+                 ]
+                }
+               }
+              }
+             ]
+            }
+           }
+          },
+          {
+           "key": "items",
+           "value": {
+            "arrayValue": {
+             "values": [
+              {
+               "stringValue": "plain 0501234567"
+              },
+              {
+               "kvlistValue": {
+                "values": [
+                 {
+                  "key": "note",
+                  "value": {
+                   "stringValue": "basic Basic dXNlcjpwYXNzd29yZA== form grant_type=authorization_code&code=SplxlOBeZQQYbYS6WxSbIA&client_secret=Zx9vQ2wE&password=hunter2&client_assertion=opaque-assertion&refresh_token=r1-opaque cookie SESSION=s3cr3tvalue; JSESSIONID=ABC123def key x-api-key: k-live-123 status code=500 local 050 123 4567 or 0501234567 dial 00971501234567 iban ae070331234567890123456 iban16 BE68539007547034 trace ae12f0e1d2c3b4a5968778695a4b3c2d amex 3782 822463 10005 hdr Set-Cookie: theme=dark; XSRF-TOKEN=abc123"
+                  }
+                 },
+                 {
+                  "key": "deeper",
+                  "value": {
+                   "arrayValue": {
+                    "values": [
+                     {
+                      "kvlistValue": {
+                       "values": [
+                        {
+                         "key": "note",
+                         "value": {
+                          "stringValue": "basic Basic dXNlcjpwYXNzd29yZA== form grant_type=authorization_code&code=SplxlOBeZQQYbYS6WxSbIA&client_secret=Zx9vQ2wE&password=hunter2&client_assertion=opaque-assertion&refresh_token=r1-opaque cookie SESSION=s3cr3tvalue; JSESSIONID=ABC123def key x-api-key: k-live-123 status code=500 local 050 123 4567 or 0501234567 dial 00971501234567 iban ae070331234567890123456 iban16 BE68539007547034 trace ae12f0e1d2c3b4a5968778695a4b3c2d amex 3782 822463 10005 hdr Set-Cookie: theme=dark; XSRF-TOKEN=abc123"
+                         }
+                        }
+                       ]
+                      }
+                     }
+                    ]
+                   }
+                  }
+                 }
+                ]
+               }
+              }
+             ]
+            }
+           }
+          }
+         ]
+        }
+       },
+       "attributes": [
+        {
+         "key": "fbx.test.case",
+         "value": {
+          "stringValue": "nested-map-body"
+         }
+        }
+       ]
+      },
+      {
+       "timeUnixNano": "1791441431000000000",
+       "body": {
+        "kvlistValue": {
+         "values": [
+          {
+           "key": "msg",
+           "value": {
+            "stringValue": "settlement posted"
+           }
+          },
+          {
+           "key": "card",
+           "value": {
+            "intValue": "4111111111111111"
+           }
+          },
+          {
+           "key": "eid",
+           "value": {
+            "intValue": "784199012345671"
+           }
+          },
+          {
+           "key": "mobile",
+           "value": {
+            "intValue": "971501234567"
+           }
+          },
+          {
+           "key": "card_double",
+           "value": {
+            "doubleValue": 5500000000000004.0
+           }
+          },
+          {
+           "key": "items",
+           "value": {
+            "arrayValue": {
+             "values": [
+              {
+               "kvlistValue": {
+                "values": [
+                 {
+                  "key": "pan",
+                  "value": {
+                   "intValue": "378282246310005"
+                  }
+                 }
+                ]
+               }
+              }
+             ]
+            }
+           }
+          },
+          {
+           "key": "ts",
+           "value": {
+            "intValue": "1791441431123456789"
+           }
+          },
+          {
+           "key": "status",
+           "value": {
+            "intValue": "200"
+           }
+          },
+          {
+           "key": "amount",
+           "value": {
+            "doubleValue": 100.5
+           }
+          },
+          {
+           "key": "settled",
+           "value": {
+            "boolValue": true
+           }
+          }
+         ]
+        }
+       },
+       "attributes": [
+        {
+         "key": "fbx.test.case",
+         "value": {
+          "stringValue": "numeric-map-body"
+         }
+        }
+       ]
+      },
+      {
+       "timeUnixNano": "1791441431000000000",
+       "body": {
+        "kvlistValue": {
+         "values": [
+          {
+           "key": "msg",
+           "value": {
+            "stringValue": "bulk file accepted"
+           }
+          },
+          {
+           "key": "PmtInf",
+           "value": {
+            "arrayValue": {
+             "values": [
+              {
+               "kvlistValue": {
+                "values": [
+                 {
+                  "key": "PmtInfId",
+                  "value": {
+                   "stringValue": "PMT-0042"
+                  }
+                 },
+                 {
+                  "key": "CdtTrfTxInf",
+                  "value": {
+                   "arrayValue": {
+                    "values": [
+                     {
+                      "kvlistValue": {
+                       "values": [
+                        {
+                         "key": "Amt",
+                         "value": {
+                          "stringValue": "100.50"
+                         }
+                        },
+                        {
+                         "key": "RmtInf",
+                         "value": {
+                          "kvlistValue": {
+                           "values": [
+                            {
+                             "key": "Strd",
+                             "value": {
+                              "arrayValue": {
+                               "values": [
+                                {
+                                 "kvlistValue": {
+                                  "values": [
+                                   {
+                                    "key": "RfrdDocInf",
+                                    "value": {
+                                     "arrayValue": {
+                                      "values": [
+                                       {
+                                        "kvlistValue": {
+                                         "values": [
+                                          {
+                                           "key": "LineDtls",
+                                           "value": {
+                                            "arrayValue": {
+                                             "values": [
+                                              {
+                                               "kvlistValue": {
+                                                "values": [
+                                                 {
+                                                  "key": "Id",
+                                                  "value": {
+                                                   "kvlistValue": {
+                                                    "values": [
+                                                     {
+                                                      "key": "Nb",
+                                                      "value": {
+                                                       "stringValue": "INV-2026-0042"
+                                                      }
+                                                     }
+                                                    ]
+                                                   }
+                                                  }
+                                                 },
+                                                 {
+                                                  "key": "Desc",
+                                                  "value": {
+                                                   "stringValue": "payer GB82WEST12345698765432 mail jane.doe@example.test"
+                                                  }
+                                                 }
+                                                ]
+                                               }
+                                              }
+                                             ]
+                                            }
+                                           }
+                                          }
+                                         ]
+                                        }
+                                       }
+                                      ]
+                                     }
+                                    }
+                                   }
+                                  ]
+                                 }
+                                }
+                               ]
+                              }
+                             }
+                            }
+                           ]
+                          }
+                         }
+                        }
+                       ]
+                      }
+                     }
+                    ]
+                   }
+                  }
+                 }
+                ]
+               }
+              }
+             ]
+            }
+           }
+          }
+         ]
+        }
+       },
+       "attributes": [
+        {
+         "key": "fbx.test.case",
+         "value": {
+          "stringValue": "deep-array-map-body"
+         }
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "resource": {
+    "attributes": [
+     {
+      "key": "service.name",
+      "value": {
+       "stringValue": "svc-pay-initiation-settlement"
+      }
+     },
+     {
+      "key": "service.namespace",
+      "value": {
+       "stringValue": "payments"
+      }
+     },
+     {
+      "key": "service.version",
+      "value": {
+       "stringValue": "1.4.2"
+      }
+     },
+     {
+      "key": "service.instance.id",
+      "value": {
+       "stringValue": "2f5eb0c7-e97c-481c-8400-971557252893"
+      }
+     },
+     {
+      "key": "deployment.environment.name",
+      "value": {
+       "stringValue": "prod"
+      }
+     },
+     {
+      "key": "telemetry.sdk.name",
+      "value": {
+       "stringValue": "opentelemetry"
+      }
+     },
+     {
+      "key": "telemetry.sdk.language",
+      "value": {
+       "stringValue": "java"
+      }
+     },
+     {
+      "key": "telemetry.sdk.version",
+      "value": {
+       "stringValue": "1.37.0"
+      }
+     },
+     {
+      "key": "k8s.cluster.name",
+      "value": {
+       "stringValue": "fbx-prod"
+      }
+     },
+     {
+      "key": "k8s.namespace.name",
+      "value": {
+       "stringValue": "payments"
+      }
+     },
+     {
+      "key": "k8s.deployment.name",
+      "value": {
+       "stringValue": "svc-pay-initiation-settlement"
+      }
+     },
+     {
+      "key": "k8s.replicaset.name",
+      "value": {
+       "stringValue": "svc-pay-initiation-settlement-7d9f8b6c5d"
+      }
+     },
+     {
+      "key": "k8s.pod.name",
+      "value": {
+       "stringValue": "svc-pay-initiation-settlement-7d9f8b6c5d-x2x9z"
+      }
+     },
+     {
+      "key": "k8s.pod.uid",
+      "value": {
+       "stringValue": "66401168-2036-4418-b855-4f3b65b0e73b"
+      }
+     },
+     {
+      "key": "k8s.pod.ip",
+      "value": {
+       "stringValue": "10.0.42.17"
+      }
+     },
+     {
+      "key": "k8s.node.name",
+      "value": {
+       "stringValue": "ip-10-0-3-4.me-central-1.compute.internal"
+      }
+     },
+     {
+      "key": "k8s.container.name",
+      "value": {
+       "stringValue": "app"
+      }
+     },
+     {
+      "key": "k8s.container.restart_count",
+      "value": {
+       "stringValue": "0"
+      }
+     },
+     {
+      "key": "container.id",
+      "value": {
+       "stringValue": "ae07c4d1b2a3f4e5d6c7b8a9f0e1d2c3b4a5968778695a4b3c2d1e0f9a8b7c6d"
+      }
+     },
+     {
+      "key": "container.image.name",
+      "value": {
+       "stringValue": "111122223333.dkr.ecr.me-central-1.amazonaws.com/svc-pay-initiation-settlement"
+      }
+     },
+     {
+      "key": "container.image.tag",
+      "value": {
+       "stringValue": "1.4.2"
+      }
+     },
+     {
+      "key": "host.name",
+      "value": {
+       "stringValue": "svc-pay-initiation-settlement-7d9f8b6c5d-x2x9z"
+      }
+     },
+     {
+      "key": "host.id",
+      "value": {
+       "stringValue": "i-0a1b2c3d4e5f60718"
+      }
+     },
+     {
+      "key": "host.arch",
+      "value": {
+       "stringValue": "amd64"
+      }
+     },
+     {
+      "key": "os.type",
+      "value": {
+       "stringValue": "linux"
+      }
+     },
+     {
+      "key": "os.description",
+      "value": {
+       "stringValue": "Linux 6.1.112-122.189.amzn2023.x86_64"
+      }
+     },
+     {
+      "key": "process.pid",
+      "value": {
+       "intValue": "1"
+      }
+     },
+     {
+      "key": "process.executable.path",
+      "value": {
+       "stringValue": "/opt/java/openjdk/bin/java"
+      }
+     },
+     {
+      "key": "process.command_line",
+      "value": {
+       "stringValue": "/opt/java/openjdk/bin/java -XX:MaxRAMPercentage=75 -XX:+ExitOnOutOfMemoryError -Djava.security.egd=file:/dev/urandom org.springframework.boot.loader.launch.JarLauncher"
+      }
+     },
+     {
+      "key": "process.runtime.name",
+      "value": {
+       "stringValue": "OpenJDK Runtime Environment"
+      }
+     },
+     {
+      "key": "process.runtime.version",
+      "value": {
+       "stringValue": "21.0.5+11-LTS"
+      }
+     },
+     {
+      "key": "process.runtime.description",
+      "value": {
+       "stringValue": "Eclipse Adoptium OpenJDK 64-Bit Server VM 21.0.5+11-LTS"
+      }
+     },
+     {
+      "key": "cloud.provider",
+      "value": {
+       "stringValue": "aws"
+      }
+     },
+     {
+      "key": "cloud.platform",
+      "value": {
+       "stringValue": "aws_eks"
+      }
+     },
+     {
+      "key": "cloud.region",
+      "value": {
+       "stringValue": "me-central-1"
+      }
+     },
+     {
+      "key": "cloud.availability_zone",
+      "value": {
+       "stringValue": "me-central-1a"
+      }
+     },
+     {
+      "key": "cloud.account.id",
+      "value": {
+       "stringValue": "111122223333"
+      }
+     },
+     {
+      "key": "fintechbankx.service_id",
+      "value": {
+       "stringValue": "svc-pay-initiation-settlement"
+      }
+     },
+     {
+      "key": "fintechbankx.part_of",
+      "value": {
+       "stringValue": "payments"
+      }
+     }
+    ]
+   },
+   "scopeLogs": [
+    {
+     "logRecords": [
+      {
+       "timeUnixNano": "1791441431000000000",
+       "body": {
+        "stringValue": "2026-10-08 11:24:48 INFO started PaymentSettlementApplication in 7.4 seconds"
+       },
+       "attributes": [
+        {
+         "key": "fbx.test.case",
+         "value": {
+          "stringValue": "realistic-resource"
+         }
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

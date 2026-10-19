@@ -1,0 +1,144 @@
+# Routing cases for scripts/validate/alertmanager_routes_test.py: each label set
+# must resolve (amtool config routes test) to exactly these receivers, in order.
+# Squad routes are keyed on label squad, or on namespace when squad is empty.
+# The SRE receivers stay a backstop after every squad route (continue: true).
+cases:
+  - name: Watchdog goes to the dead man's switch only
+    labels: {alertname: Watchdog, severity: none}
+    receivers: [deadman]
+  - name: critical lending alert pages the lending squad and the SRE backstop
+    labels: {alertname: OutboxRelayStalled, severity: critical, squad: lending, namespace: lending, service_id: svc-ln-loan-lifecycle}
+    receivers: [lending-pager, lending-tickets, sre-pager, sre-tickets]
+  - name: lending credit reservation needing an operator is a lending ticket
+    labels: {alertname: LoanCreditReservationOperatorAttention, severity: warning, squad: lending, namespace: lending, service_id: svc-ln-loan-lifecycle, reason: release_exceeds_reservation}
+    receivers: [lending-tickets, sre-tickets]
+  - name: pending lending credit reservations without a squad tag reach lending through the namespace
+    labels: {alertname: LoanCreditReservationsPendingTooLong, severity: warning, namespace: lending, service_id: svc-ln-loan-lifecycle}
+    receivers: [lending-tickets, sre-tickets]
+  - name: missing lending credit-reservation signal is a lending ticket
+    labels: {alertname: LoanCreditReservationSignalMissing, severity: warning, squad: lending, namespace: lending, service_id: svc-ln-loan-lifecycle}
+    receivers: [lending-tickets, sre-tickets]
+  - name: warning payments alert is a ticket for payments
+    labels: {alertname: OutboxEventsParked, severity: warning, squad: payments, namespace: payments}
+    receivers: [payments-tickets, sre-tickets]
+  - name: customer squad
+    labels: {alertname: OutboxSendFailures, severity: warning, squad: customer, namespace: customer}
+    receivers: [customer-tickets, sre-tickets]
+  - name: risk squad tag wins over the platform namespace
+    labels: {alertname: OutboxRelayStalled, severity: critical, squad: risk, namespace: platform}
+    receivers: [risk-pager, risk-tickets, sre-pager, sre-tickets]
+  - name: compliance squad
+    labels: {alertname: OutboxEventsParked, severity: warning, squad: compliance, namespace: compliance}
+    receivers: [compliance-tickets, sre-tickets]
+  - name: open-finance squad
+    labels: {alertname: OutboxEventsParked, severity: critical, squad: open-finance, namespace: open-finance}
+    receivers: [open-finance-pager, open-finance-tickets, sre-pager, sre-tickets]
+  - name: products history-guard check failure pages the Open Data squad, not the open-finance namespace squad
+    labels: {alertname: OpenProductsHistoryGuardCheckFailed, severity: critical, squad: open-data, namespace: open-finance, service_id: svc-of-open-products-catalog, job_name: open-products-catalog-service-history-guard-check-29123456, reason: BackoffLimitExceeded}
+    receivers: [open-data-pager, open-data-tickets, sre-pager, sre-tickets]
+  - name: products history-guard CronJob not running (suspended) pages the Open Data squad, not the open-finance namespace squad
+    labels: {alertname: OpenProductsHistoryGuardCheckNotRunning, severity: critical, squad: open-data, namespace: open-finance, service_id: svc-of-open-products-catalog, cronjob: open-products-catalog-service-history-guard-check, state: suspended}
+    receivers: [open-data-pager, open-data-tickets, sre-pager, sre-tickets]
+  - name: products history-guard CronJob missing next to the products Deployment pages the Open Data squad, not the open-finance namespace squad
+    labels: {alertname: OpenProductsHistoryGuardCheckMissing, severity: critical, squad: open-data, namespace: open-finance, service_id: svc-of-open-products-catalog, deployment: open-products-catalog-service, cronjob: open-products-catalog-service-history-guard-check}
+    receivers: [open-data-pager, open-data-tickets, sre-pager, sre-tickets]
+  - name: open-data squad warning is a ticket
+    labels: {alertname: SomeOpenDataWarning, severity: warning, squad: open-data, namespace: open-finance}
+    receivers: [open-data-tickets, sre-tickets]
+  - name: critical corebanking alert pages the corebanking squad and the SRE backstop
+    labels: {alertname: OutboxRelayStalled, severity: critical, squad: corebanking, namespace: corebanking, service_id: svc-acc-accounts-ledger}
+    receivers: [corebanking-pager, corebanking-tickets, sre-pager, sre-tickets]
+  - name: warning corebanking alert is a corebanking ticket, no pager
+    labels: {alertname: OutboxEventsParked, severity: warning, squad: corebanking, namespace: corebanking, service_id: svc-acc-accounts-ledger}
+    receivers: [corebanking-tickets, sre-tickets]
+  - name: ledger SLO burn page (Sloth alerts carry no squad) reaches corebanking through the namespace
+    labels: {alertname: SLOAvailabilityBudgetBurn, severity: critical, namespace: corebanking, owner: corebanking-squad, service_id: svc-acc-accounts-ledger, sloth_slo: requests-availability}
+    receivers: [corebanking-pager, corebanking-tickets, sre-pager, sre-tickets]
+  - name: ledger SLO burn ticket without a squad is a corebanking ticket
+    labels: {alertname: SLOLatencyBudgetBurn, severity: warning, namespace: corebanking, owner: corebanking-squad, service_id: svc-acc-accounts-ledger, sloth_slo: requests-latency}
+    receivers: [corebanking-tickets, sre-tickets]
+  - name: corebanking squad tag wins over another squad's namespace
+    labels: {alertname: OutboxRelayStalled, severity: critical, squad: corebanking, namespace: lending}
+    receivers: [corebanking-pager, corebanking-tickets, sre-pager, sre-tickets]
+  - name: another squad's tag in namespace corebanking does not reach corebanking
+    labels: {alertname: OutboxRelayStalled, severity: critical, squad: payments, namespace: corebanking}
+    receivers: [payments-pager, payments-tickets, sre-pager, sre-tickets]
+  - name: ledger relay off (no outbox series) is a corebanking ticket
+    labels: {alertname: OutboxSeriesMissing, severity: warning, squad: corebanking, namespace: corebanking, service_id: svc-acc-accounts-ledger}
+    receivers: [corebanking-tickets, sre-tickets]
+  - name: an outbox discard is a corebanking ticket and a platform ticket (security stand-in)
+    labels: {alertname: OutboxEventsDiscarded, severity: warning, team: security, squad: corebanking, namespace: corebanking, service_id: svc-acc-accounts-ledger}
+    receivers: [platform-tickets, corebanking-tickets, sre-tickets]
+  - name: platform squad
+    labels: {alertname: KafkaUnderReplicatedPartitions, severity: critical, squad: platform}
+    receivers: [platform-pager, platform-tickets, sre-pager, sre-tickets]
+  - name: no squad label falls back to the namespace
+    labels: {alertname: HikariPoolSaturated, severity: warning, namespace: open-finance, service_id: svc-of-consent-authorization}
+    receivers: [open-finance-tickets, sre-tickets]
+  - name: no squad and an unknown namespace reaches SRE only
+    labels: {alertname: OtelCollectorExportFailing, severity: critical, namespace: observability}
+    receivers: [sre-pager, sre-tickets]
+  - name: Keycloak admin event pages the platform squad (security stand-in) and the customer squad
+    labels: {alertname: KeycloakServiceAccountAdminEventOutOfScope, severity: critical, team: security, squad: customer, namespace: customer, service_id: svc-cus-profile-kyc}
+    receivers: [platform-pager, platform-tickets, customer-pager, customer-tickets, sre-pager, sre-tickets]
+  - name: Keycloak representation change (warning until the profile-only customer adapter ships) is a ticket, no pager
+    labels: {alertname: KeycloakServiceAccountAdminEventOutOfScope, severity: warning, change: representation, team: security, squad: customer, namespace: customer, service_id: svc-cus-profile-kyc}
+    receivers: [platform-tickets, customer-tickets, sre-tickets]
+  - name: info alerts stay silent
+    labels: {alertname: SomeInfo, severity: info, squad: lending}
+    receivers: ["null"]
+
+# Inhibition cases: each case's alerts are posted together, as firing, to a
+# throw-away Alertmanager running this config; `inhibited` is whether the
+# inhibit_rules mute that alert (GET /api/v2/alerts status.inhibitedBy).
+# KubeJobFailed is the kube-prometheus-stack default rule (kube_job_failed > 0
+# for 15m, severity warning, labels namespace, job_name, condition).
+inhibit_cases:
+  - name: a failed history-guard check Job mutes the default KubeJobFailed for the same Job
+    alerts:
+      - labels: {alertname: OpenProductsHistoryGuardCheckFailed, severity: critical, squad: open-data, namespace: open-finance, service_id: svc-of-open-products-catalog, job_name: open-products-catalog-service-history-guard-check-29123456, reason: BackoffLimitExceeded}
+        inhibited: false
+      - labels: {alertname: KubeJobFailed, severity: warning, namespace: open-finance, job_name: open-products-catalog-service-history-guard-check-29123456, condition: "true", job: kube-state-metrics, instance: ksm-1}
+        inhibited: true
+  - name: a failed history-guard gate Job (no reason label) mutes KubeJobFailed for the gate
+    alerts:
+      - labels: {alertname: OpenProductsHistoryGuardCheckFailed, severity: critical, squad: open-data, namespace: open-finance, service_id: svc-of-open-products-catalog, job_name: open-products-catalog-service-history-guard-gate}
+        inhibited: false
+      - labels: {alertname: KubeJobFailed, severity: warning, namespace: open-finance, job_name: open-products-catalog-service-history-guard-gate, condition: "true", job: kube-state-metrics, instance: ksm-1}
+        inhibited: true
+  - name: the history-guard alert does not mute KubeJobFailed for another Job or another namespace
+    alerts:
+      - labels: {alertname: OpenProductsHistoryGuardCheckFailed, severity: critical, squad: open-data, namespace: open-finance, service_id: svc-of-open-products-catalog, job_name: open-products-catalog-service-history-guard-check-29123456, reason: BackoffLimitExceeded}
+        inhibited: false
+      - labels: {alertname: KubeJobFailed, severity: warning, namespace: open-finance, job_name: consent-authorization-service-expiry-29123456, condition: "true", job: kube-state-metrics, instance: ksm-1}
+        inhibited: false
+      - labels: {alertname: KubeJobFailed, severity: warning, namespace: lending, job_name: open-products-catalog-service-history-guard-check-29123456, condition: "true", job: kube-state-metrics, instance: ksm-1}
+        inhibited: false
+  - name: KubeJobFailed for the history-guard Job alone stays (no source alert, for example its rule not loaded)
+    alerts:
+      - labels: {alertname: KubeJobFailed, severity: warning, namespace: open-finance, job_name: open-products-catalog-service-history-guard-check-29123456, condition: "true", job: kube-state-metrics, instance: ksm-1}
+        inhibited: false
+  - name: a missing history-guard CronJob and a failed gate Job (the upgrade that would add it failed its check) both page
+    alerts:
+      - labels: {alertname: OpenProductsHistoryGuardCheckMissing, severity: critical, squad: open-data, namespace: open-finance, service_id: svc-of-open-products-catalog, deployment: open-products-catalog-service, cronjob: open-products-catalog-service-history-guard-check}
+        inhibited: false
+      - labels: {alertname: OpenProductsHistoryGuardCheckFailed, severity: critical, squad: open-data, namespace: open-finance, service_id: svc-of-open-products-catalog, job_name: open-products-catalog-service-history-guard-gate}
+        inhibited: false
+  - name: ServiceAllInstancesDown mutes the scrape and SLO burn alerts of the same service only (existing rule)
+    alerts:
+      - labels: {alertname: ServiceAllInstancesDown, severity: critical, namespace: lending, service_id: svc-ln-loan-lifecycle}
+        inhibited: false
+      - labels: {alertname: SLOAvailabilityBudgetBurn, severity: critical, namespace: lending, service_id: svc-ln-loan-lifecycle}
+        inhibited: true
+      - labels: {alertname: SLOAvailabilityBudgetBurn, severity: critical, namespace: payments, service_id: svc-pay-initiation-settlement}
+        inhibited: false
+  - name: ServiceAllInstancesDown of the accounts ledger mutes both ledger SLO burns, not another service's
+    alerts:
+      - labels: {alertname: ServiceAllInstancesDown, severity: critical, namespace: corebanking, service_id: svc-acc-accounts-ledger}
+        inhibited: false
+      - labels: {alertname: SLOAvailabilityBudgetBurn, severity: critical, namespace: corebanking, owner: corebanking-squad, service_id: svc-acc-accounts-ledger, sloth_slo: requests-availability}
+        inhibited: true
+      - labels: {alertname: SLOLatencyBudgetBurn, severity: critical, namespace: corebanking, owner: corebanking-squad, service_id: svc-acc-accounts-ledger, sloth_slo: requests-latency}
+        inhibited: true
+      - labels: {alertname: SLOLatencyBudgetBurn, severity: critical, namespace: lending, service_id: svc-ln-loan-lifecycle, sloth_slo: requests-latency}
+        inhibited: false

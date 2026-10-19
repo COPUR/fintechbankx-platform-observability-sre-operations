@@ -1,0 +1,612 @@
+# kube-prometheus-stack base values (chart version pinned in deploy/helmfile.yaml.gotmpl).
+# Environment specifics (cluster label, IRSA, AMP) come from the *.gotmpl overlays.
+#
+# Mesh model (observability is an Istio-injected namespace, mesh-wide STRICT mTLS):
+# - Prometheus keeps its sidecar only to obtain an Istio workload certificate
+#   (OUTPUT_CERTS) and bypasses the sidecar for outbound traffic. It scrapes
+#   meshed pods with that certificate through the "istio-mtls" scrape class,
+#   which is the Istio-documented integration and needs no PERMISSIVE policy.
+# - Inbound to Prometheus stays captured, so Grafana/Tempo/OTel reach it over mTLS.
+# - prometheus-operator, its admission jobs and kube-state-metrics run without a
+#   sidecar: the API server (outside the mesh) calls the operator webhook, Jobs
+#   never finish with a sidecar, and KSM is only scraped.
+fullnameOverride: kube-prometheus-stack
+
+crds:
+  enabled: true
+
+defaultRules:
+  create: true
+  rules:
+    # EKS manages the control plane; these targets are not scrapeable.
+    etcd: false
+    kubeControllerManager: false
+    kubeSchedulerAlerting: false
+    kubeSchedulerRecording: false
+    kubeProxy: false
+    windows: false
+
+kubeEtcd:
+  enabled: false
+kubeControllerManager:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeProxy:
+  enabled: false
+windowsMonitoring:
+  enabled: false
+
+# Grafana is a separate release (deploy/values/grafana.yaml).
+grafana:
+  enabled: false
+  forceDeployDatasources: false
+  forceDeployDashboards: false
+
+prometheusOperator:
+  podLabels:
+    sidecar.istio.io/inject: "false"
+  admissionWebhooks:
+    patch:
+      podAnnotations:
+        sidecar.istio.io/inject: "false"
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      memory: 256Mi
+
+kube-state-metrics:
+  podAnnotations:
+    sidecar.istio.io/inject: "false"
+  # Lets dashboards join kube_* series to the service id.
+  metricLabelsAllowlist:
+    - pods=[fintechbankx.io/service-id,app.kubernetes.io/name,app.kubernetes.io/part-of]
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 256Mi
+
+prometheus-node-exporter:
+  resources:
+    requests:
+      cpu: 20m
+      memory: 32Mi
+    limits:
+      memory: 64Mi
+
+prometheus:
+  serviceAccount:
+    create: true
+    name: prometheus
+  # Self-scrape goes through the istio-mtls scrape class (deploy/kustomize/base/monitors).
+  serviceMonitor:
+    selfMonitor: false
+  podDisruptionBudget:
+    enabled: true
+    minAvailable: 1
+  prometheusSpec:
+    replicas: 2
+    shards: 1
+    retention: 15d
+    retentionSize: 45GB
+    walCompression: true
+    scrapeInterval: 30s
+    evaluationInterval: 30s
+    # Tempo metrics-generator and the OTel gateway push via remote write.
+    enableRemoteWriteReceiver: true
+    # HA pair: both replicas scrape everything; AMP/queries deduplicate on __replica__.
+    replicaExternalLabelName: __replica__
+    prometheusExternalLabelNameClear: true
+    # Select every monitor and rule in every namespace; services may ship their own.
+    podMonitorSelectorNilUsesHelmValues: false
+    serviceMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    probeSelectorNilUsesHelmValues: false
+    scrapeConfigSelectorNilUsesHelmValues: false
+    podMonitorNamespaceSelector: {}
+    serviceMonitorNamespaceSelector: {}
+    ruleNamespaceSelector: {}
+    scrapeClasses:
+      - name: istio-mtls
+        tlsConfig:
+          caFile: /etc/prom-certs/root-cert.pem
+          certFile: /etc/prom-certs/cert-chain.pem
+          keyFile: /etc/prom-certs/key.pem
+          # Istio certificates carry SPIFFE URI SANs, not DNS names.
+          insecureSkipVerify: true
+    podMetadata:
+      labels:
+        sidecar.istio.io/inject: "true"
+      annotations:
+        traffic.sidecar.istio.io/includeOutboundIPRanges: ""
+        proxy.istio.io/config: |
+          proxyMetadata:
+            OUTPUT_CERTS: /etc/istio-output-certs
+        sidecar.istio.io/userVolumeMount: '[{"name": "istio-certs", "mountPath": "/etc/istio-output-certs"}]'
+    volumes:
+      - name: istio-certs
+        emptyDir:
+          medium: Memory
+    volumeMounts:
+      - name: istio-certs
+        mountPath: /etc/prom-certs/
+        readOnly: true
+    # Prometheus bypasses its sidecar outbound, so it presents the Istio
+    # certificate to Alertmanager's sidecar itself.
+    alertingEndpoints:
+      - namespace: observability
+        name: kube-prometheus-stack-alertmanager
+        port: http-web
+        scheme: https
+        apiVersion: v2
+        tlsConfig:
+          caFile: /etc/prom-certs/root-cert.pem
+          certFile: /etc/prom-certs/cert-chain.pem
+          keyFile: /etc/prom-certs/key.pem
+          insecureSkipVerify: true
+    topologySpreadConstraints:
+      - maxSkew: 1
+        topologyKey: topology.kubernetes.io/zone
+        whenUnsatisfiable: DoNotSchedule
+        labelSelector:
+          matchLabels:
+            app.kubernetes.io/name: prometheus
+            prometheus: kube-prometheus-stack-prometheus
+    podAntiAffinity: hard
+    podAntiAffinityTopologyKey: kubernetes.io/hostname
+    resources:
+      requests:
+        cpu: "1"
+        memory: 6Gi
+      limits:
+        memory: 8Gi
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          storageClassName: gp3
+          accessModes: ["ReadWriteOnce"]
+          resources:
+            requests:
+              storage: 60Gi
+    securityContext:
+      runAsNonRoot: true
+      runAsUser: 1000
+      runAsGroup: 2000
+      fsGroup: 2000
+      seccompProfile:
+        type: RuntimeDefault
+
+alertmanager:
+  podDisruptionBudget:
+    enabled: true
+    minAvailable: 2
+  serviceMonitor:
+    selfMonitor: false
+  alertmanagerSpec:
+    replicas: 3
+    retention: 120h
+    # Receiver endpoints and keys are files from the ExternalSecret
+    # "alertmanager-receivers" (deploy/kustomize/prereqs), mounted under
+    # /etc/alertmanager/secrets/alertmanager-receivers/.
+    secrets:
+      - alertmanager-receivers
+    podMetadata:
+      labels:
+        sidecar.istio.io/inject: "true"
+    topologySpreadConstraints:
+      - maxSkew: 1
+        topologyKey: topology.kubernetes.io/zone
+        whenUnsatisfiable: DoNotSchedule
+        labelSelector:
+          matchLabels:
+            app.kubernetes.io/name: alertmanager
+    podAntiAffinity: hard
+    resources:
+      requests:
+        cpu: 50m
+        memory: 128Mi
+      limits:
+        memory: 256Mi
+    storage:
+      volumeClaimTemplate:
+        spec:
+          storageClassName: gp3
+          accessModes: ["ReadWriteOnce"]
+          resources:
+            requests:
+              storage: 5Gi
+    securityContext:
+      runAsNonRoot: true
+      runAsUser: 1000
+      runAsGroup: 2000
+      fsGroup: 2000
+      seccompProfile:
+        type: RuntimeDefault
+  # Routing tree. Validate with: amtool check-config (CI extracts this block).
+  config:
+    global:
+      resolve_timeout: 5m
+    route:
+      receiver: "null"
+      group_by: [alertname, namespace, service_id, sloth_slo]
+      group_wait: 30s
+      group_interval: 5m
+      repeat_interval: 4h
+      routes:
+        - receiver: deadman
+          matchers: ['alertname = "Watchdog"']
+          group_wait: 0s
+          group_interval: 1m
+          repeat_interval: 1m
+        - receiver: "null"
+          matchers: ['alertname = "InfoInhibitor"']
+        # Security: the Keycloak admin-event alert (team=security), then continues to
+        # the customer squad route below. No security on-call receiver is named yet:
+        # the platform squad's receivers stand in until one is.
+        - receiver: "null"
+          matchers: ['team = "security"']
+          continue: true
+          routes:
+            - receiver: platform-pager
+              matchers: ['severity = "critical"']
+              repeat_interval: 30m
+              continue: true
+            - receiver: platform-tickets
+              matchers: ['severity =~ "critical|warning"']
+              repeat_interval: 12h
+        # Owning squads: label squad (the service's own metric tag), or the namespace
+        # when an alert has no squad. Paging stays severity-based inside each squad.
+        # continue: true keeps the SRE receivers below as the backstop.
+        - receiver: "null"
+          matchers: ['squad = "lending"']
+          continue: true
+          routes:
+            - receiver: lending-pager
+              matchers: ['severity = "critical"']
+              repeat_interval: 30m
+              continue: true
+            - receiver: lending-tickets
+              matchers: ['severity =~ "critical|warning"']
+              repeat_interval: 12h
+        - receiver: "null"
+          matchers: ['squad = ""', 'namespace = "lending"']
+          continue: true
+          routes:
+            - receiver: lending-pager
+              matchers: ['severity = "critical"']
+              repeat_interval: 30m
+              continue: true
+            - receiver: lending-tickets
+              matchers: ['severity =~ "critical|warning"']
+              repeat_interval: 12h
+        - receiver: "null"
+          matchers: ['squad = "payments"']
+          continue: true
+          routes:
+            - receiver: payments-pager
+              matchers: ['severity = "critical"']
+              repeat_interval: 30m
+              continue: true
+            - receiver: payments-tickets
+              matchers: ['severity =~ "critical|warning"']
+              repeat_interval: 12h
+        - receiver: "null"
+          matchers: ['squad = ""', 'namespace = "payments"']
+          continue: true
+          routes:
+            - receiver: payments-pager
+              matchers: ['severity = "critical"']
+              repeat_interval: 30m
+              continue: true
+            - receiver: payments-tickets
+              matchers: ['severity =~ "critical|warning"']
+              repeat_interval: 12h
+        - receiver: "null"
+          matchers: ['squad = "customer"']
+          continue: true
+          routes:
+            - receiver: customer-pager
+              matchers: ['severity = "critical"']
+              repeat_interval: 30m
+              continue: true
+            - receiver: customer-tickets
+              matchers: ['severity =~ "critical|warning"']
+              repeat_interval: 12h
+        - receiver: "null"
+          matchers: ['squad = ""', 'namespace = "customer"']
+          continue: true
+          routes:
+            - receiver: customer-pager
+              matchers: ['severity = "critical"']
+              repeat_interval: 30m
+              continue: true
+            - receiver: customer-tickets
+              matchers: ['severity =~ "critical|warning"']
+              repeat_interval: 12h
+        - receiver: "null"
+          matchers: ['squad = "risk"']
+          continue: true
+          routes:
+            - receiver: risk-pager
+              matchers: ['severity = "critical"']
+              repeat_interval: 30m
+              continue: true
+            - receiver: risk-tickets
+              matchers: ['severity =~ "critical|warning"']
+              repeat_interval: 12h
+        - receiver: "null"
+          matchers: ['squad = ""', 'namespace = "risk"']
+          continue: true
+          routes:
+            - receiver: risk-pager
+              matchers: ['severity = "critical"']
+              repeat_interval: 30m
+              continue: true
+            - receiver: risk-tickets
+              matchers: ['severity =~ "critical|warning"']
+              repeat_interval: 12h
+        - receiver: "null"
+          matchers: ['squad = "compliance"']
+          continue: true
+          routes:
+            - receiver: compliance-pager
+              matchers: ['severity = "critical"']
+              repeat_interval: 30m
+              continue: true
+            - receiver: compliance-tickets
+              matchers: ['severity =~ "critical|warning"']
+              repeat_interval: 12h
+        - receiver: "null"
+          matchers: ['squad = ""', 'namespace = "compliance"']
+          continue: true
+          routes:
+            - receiver: compliance-pager
+              matchers: ['severity = "critical"']
+              repeat_interval: 30m
+              continue: true
+            - receiver: compliance-tickets
+              matchers: ['severity =~ "critical|warning"']
+              repeat_interval: 12h
+        - receiver: "null"
+          matchers: ['squad = "open-finance"']
+          continue: true
+          routes:
+            - receiver: open-finance-pager
+              matchers: ['severity = "critical"']
+              repeat_interval: 30m
+              continue: true
+            - receiver: open-finance-tickets
+              matchers: ['severity =~ "critical|warning"']
+              repeat_interval: 12h
+        - receiver: "null"
+          matchers: ['squad = ""', 'namespace = "open-finance"']
+          continue: true
+          routes:
+            - receiver: open-finance-pager
+              matchers: ['severity = "critical"']
+              repeat_interval: 30m
+              continue: true
+            - receiver: open-finance-tickets
+              matchers: ['severity =~ "critical|warning"']
+              repeat_interval: 12h
+        # Open Data squad (open-products-catalog-service): its services run in
+        # namespace open-finance, so it is reached by label squad only; the
+        # open-finance namespace fallback above stays with the open-finance squad.
+        - receiver: "null"
+          matchers: ['squad = "open-data"']
+          continue: true
+          routes:
+            - receiver: open-data-pager
+              matchers: ['severity = "critical"']
+              repeat_interval: 30m
+              continue: true
+            - receiver: open-data-tickets
+              matchers: ['severity =~ "critical|warning"']
+              repeat_interval: 12h
+        # Core banking squad (accounts ledger, namespace corebanking). The ledger
+        # runs its relay, and registers its outbox gauges, only with Helm
+        # OUTBOX_RELAY_ENABLED "true" (default "false"): without it no outbox alert
+        # fires for the ledger except OutboxSeriesMissing, a corebanking ticket after an
+        # hour (runbook OutboxSeriesMissing.md).
+        # Enable it before the ledger is deployed.
+        - receiver: "null"
+          matchers: ['squad = "corebanking"']
+          continue: true
+          routes:
+            - receiver: corebanking-pager
+              matchers: ['severity = "critical"']
+              repeat_interval: 30m
+              continue: true
+            - receiver: corebanking-tickets
+              matchers: ['severity =~ "critical|warning"']
+              repeat_interval: 12h
+        - receiver: "null"
+          matchers: ['squad = ""', 'namespace = "corebanking"']
+          continue: true
+          routes:
+            - receiver: corebanking-pager
+              matchers: ['severity = "critical"']
+              repeat_interval: 30m
+              continue: true
+            - receiver: corebanking-tickets
+              matchers: ['severity =~ "critical|warning"']
+              repeat_interval: 12h
+        - receiver: "null"
+          matchers: ['squad = "platform"']
+          continue: true
+          routes:
+            - receiver: platform-pager
+              matchers: ['severity = "critical"']
+              repeat_interval: 30m
+              continue: true
+            - receiver: platform-tickets
+              matchers: ['severity =~ "critical|warning"']
+              repeat_interval: 12h
+        - receiver: "null"
+          matchers: ['squad = ""', 'namespace = "platform"']
+          continue: true
+          routes:
+            - receiver: platform-pager
+              matchers: ['severity = "critical"']
+              repeat_interval: 30m
+              continue: true
+            - receiver: platform-tickets
+              matchers: ['severity =~ "critical|warning"']
+              repeat_interval: 12h
+        # SRE backstop: every critical pages, every warning is a ticket.
+        - receiver: sre-pager
+          matchers: ['severity = "critical"']
+          repeat_interval: 30m
+          continue: true
+        - receiver: sre-tickets
+          matchers: ['severity =~ "critical|warning"']
+          repeat_interval: 12h
+    inhibit_rules:
+      # Migrated from the monolith: a critical alert silences the warning twin.
+      - source_matchers: ['severity = "critical"']
+        target_matchers: ['severity = "warning"']
+        equal: [alertname, namespace, service_id]
+      - source_matchers: ['alertname = "ServiceAllInstancesDown"']
+        target_matchers: ['alertname =~ "ServiceInstanceScrapeFailing|SLOAvailabilityBudgetBurn|SLOLatencyBudgetBurn"']
+        equal: [service_id]
+      - source_matchers: ['alertname = "InfoInhibitor"']
+        target_matchers: ['severity = "info"']
+        equal: [namespace]
+      # The products history-guard check alert (Open Data squad, critical) is the
+      # one to act on for its Jobs; the default KubeJobFailed for the same Job
+      # (warning, reaches the open-finance namespace squad) is muted.
+      - source_matchers: ['alertname = "OpenProductsHistoryGuardCheckFailed"']
+        target_matchers: ['alertname = "KubeJobFailed"']
+        equal: [namespace, job_name]
+    receivers:
+      - name: "null"
+      - name: deadman
+        webhook_configs:
+          - url_file: /etc/alertmanager/secrets/alertmanager-receivers/deadman-webhook-url
+            send_resolved: false
+      - name: sre-pager
+        pagerduty_configs:
+          - routing_key_file: /etc/alertmanager/secrets/alertmanager-receivers/pagerduty-routing-key
+            severity: critical
+            send_resolved: true
+      - name: sre-tickets
+        slack_configs:
+          - api_url_file: /etc/alertmanager/secrets/alertmanager-receivers/slack-webhook-url
+            channel: "#fbx-sre-alerts"
+            send_resolved: true
+            title: &slack-title '[{{ .Status | toUpper }}] {{ .CommonLabels.alertname }} {{ .CommonLabels.service_id }}'
+            text: &slack-text '{{ range .Alerts }}{{ .Annotations.summary }} ({{ .Annotations.runbook_url }}){{ "\n" }}{{ end }}'
+      # Per-squad receivers: endpoints are files from the same secret
+      # (<team>-pagerduty-routing-key, <team>-slack-webhook-url), filled by operators.
+      - name: lending-pager
+        pagerduty_configs:
+          - routing_key_file: /etc/alertmanager/secrets/alertmanager-receivers/lending-pagerduty-routing-key
+            severity: critical
+            send_resolved: true
+      - name: lending-tickets
+        slack_configs:
+          - api_url_file: /etc/alertmanager/secrets/alertmanager-receivers/lending-slack-webhook-url
+            channel: "#fbx-lending-alerts"
+            send_resolved: true
+            title: *slack-title
+            text: *slack-text
+      - name: payments-pager
+        pagerduty_configs:
+          - routing_key_file: /etc/alertmanager/secrets/alertmanager-receivers/payments-pagerduty-routing-key
+            severity: critical
+            send_resolved: true
+      - name: payments-tickets
+        slack_configs:
+          - api_url_file: /etc/alertmanager/secrets/alertmanager-receivers/payments-slack-webhook-url
+            channel: "#fbx-payments-alerts"
+            send_resolved: true
+            title: *slack-title
+            text: *slack-text
+      - name: customer-pager
+        pagerduty_configs:
+          - routing_key_file: /etc/alertmanager/secrets/alertmanager-receivers/customer-pagerduty-routing-key
+            severity: critical
+            send_resolved: true
+      - name: customer-tickets
+        slack_configs:
+          - api_url_file: /etc/alertmanager/secrets/alertmanager-receivers/customer-slack-webhook-url
+            channel: "#fbx-customer-alerts"
+            send_resolved: true
+            title: *slack-title
+            text: *slack-text
+      - name: risk-pager
+        pagerduty_configs:
+          - routing_key_file: /etc/alertmanager/secrets/alertmanager-receivers/risk-pagerduty-routing-key
+            severity: critical
+            send_resolved: true
+      - name: risk-tickets
+        slack_configs:
+          - api_url_file: /etc/alertmanager/secrets/alertmanager-receivers/risk-slack-webhook-url
+            channel: "#fbx-risk-alerts"
+            send_resolved: true
+            title: *slack-title
+            text: *slack-text
+      - name: compliance-pager
+        pagerduty_configs:
+          - routing_key_file: /etc/alertmanager/secrets/alertmanager-receivers/compliance-pagerduty-routing-key
+            severity: critical
+            send_resolved: true
+      - name: compliance-tickets
+        slack_configs:
+          - api_url_file: /etc/alertmanager/secrets/alertmanager-receivers/compliance-slack-webhook-url
+            channel: "#fbx-compliance-alerts"
+            send_resolved: true
+            title: *slack-title
+            text: *slack-text
+      - name: open-finance-pager
+        pagerduty_configs:
+          - routing_key_file: /etc/alertmanager/secrets/alertmanager-receivers/open-finance-pagerduty-routing-key
+            severity: critical
+            send_resolved: true
+      - name: open-finance-tickets
+        slack_configs:
+          - api_url_file: /etc/alertmanager/secrets/alertmanager-receivers/open-finance-slack-webhook-url
+            channel: "#fbx-open-finance-alerts"
+            send_resolved: true
+            title: *slack-title
+            text: *slack-text
+      - name: open-data-pager
+        pagerduty_configs:
+          - routing_key_file: /etc/alertmanager/secrets/alertmanager-receivers/open-data-pagerduty-routing-key
+            severity: critical
+            send_resolved: true
+      - name: open-data-tickets
+        slack_configs:
+          - api_url_file: /etc/alertmanager/secrets/alertmanager-receivers/open-data-slack-webhook-url
+            channel: "#fbx-open-data-alerts"
+            send_resolved: true
+            title: *slack-title
+            text: *slack-text
+      - name: corebanking-pager
+        pagerduty_configs:
+          - routing_key_file: /etc/alertmanager/secrets/alertmanager-receivers/corebanking-pagerduty-routing-key
+            severity: critical
+            send_resolved: true
+      - name: corebanking-tickets
+        slack_configs:
+          - api_url_file: /etc/alertmanager/secrets/alertmanager-receivers/corebanking-slack-webhook-url
+            channel: "#fbx-corebanking-alerts"
+            send_resolved: true
+            title: *slack-title
+            text: *slack-text
+      - name: platform-pager
+        pagerduty_configs:
+          - routing_key_file: /etc/alertmanager/secrets/alertmanager-receivers/platform-pagerduty-routing-key
+            severity: critical
+            send_resolved: true
+      - name: platform-tickets
+        slack_configs:
+          - api_url_file: /etc/alertmanager/secrets/alertmanager-receivers/platform-slack-webhook-url
+            channel: "#fbx-platform-alerts"
+            send_resolved: true
+            title: *slack-title
+            text: *slack-text

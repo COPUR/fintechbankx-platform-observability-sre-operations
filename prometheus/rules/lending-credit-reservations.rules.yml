@@ -1,0 +1,70 @@
+# Credit reservations the loan service (svc-ln-loan-lifecycle) holds with the
+# customer service (svc-cus-profile-kyc: POST .../credit/reserve and
+# .../credit/release). Owned and routed to the lending squad.
+# Proposed metrics of the loan service (Micrometer gauges, not yet in a pushed
+# branch of fintechbankx-lendingpayments-loan-lifecycle-core at the time of
+# writing; names as agreed with the lending squad):
+#   loan_credit_reservations_operator{reason}  gauge loan.credit.reservations.operator,
+#                                              reservations an operator must settle;
+#                                              reason release_exceeds_reservation
+#                                              (rows the loan service's sweep cannot
+#                                              settle stay in ..._pending)
+#   loan_credit_reservations_pending           gauge loan.credit.reservations.pending,
+#                                              reservations still waiting for the
+#                                              customer service's answer
+# Micrometer tags carry no identifiers (no loan, customer or reservation id):
+# reason is the only tag the alerts keep. The rules aggregate by namespace,
+# squad, service_id (and reason), so any other tag a service adds (service,
+# pod, app) is dropped and never reaches Alertmanager.
+# The gauges count rows in the loan database, so every pod reports the same
+# value: max, not sum.
+# Keyed on service_id (pod label fintechbankx.io/service-id copied by the
+# PodMonitor); series without it are not evaluated. Routing: squad = the
+# service's own squad tag (loan service: squad=lending), or the namespace when
+# a series has none; Alertmanager routes squad=lending (or namespace=lending)
+# to lending-tickets for warnings.
+groups:
+  - name: fintechbankx-lending-credit-reservations
+    rules:
+      - alert: LoanCreditReservationOperatorAttention
+        expr: |
+          label_replace(label_replace(label_join(
+            max by (namespace, squad, service_id, reason) (loan_credit_reservations_operator{service_id!=""}) > 0,
+            "squad_or_namespace", ";", "squad", "namespace"), "squad", "$1", "squad_or_namespace", ";?([^;]+).*"), "squad_or_namespace", "", "squad_or_namespace", ".*")
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: '{{ $labels.service_id }} (squad {{ $labels.squad }}) has {{ printf "%.0f" $value }} credit reservation(s) waiting for an operator, reason {{ $labels.reason }}.'
+          description: "The loan service could not settle these reservations with the customer service on its own (release_exceeds_reservation - a release asked for more than was reserved). Customer credit may be held or freed wrongly until an operator reconciles them."
+          runbook_url: "https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/LoanCreditReservationOperatorAttention.md"
+      # for 10m on the instant gauge: the count was above zero at every
+      # evaluation for 10 minutes (not necessarily the same reservation); one
+      # evaluation at zero restarts the clock.
+      - alert: LoanCreditReservationsPendingTooLong
+        expr: |
+          label_replace(label_replace(label_join(
+            max by (namespace, squad, service_id) (loan_credit_reservations_pending{service_id!=""}) > 0,
+            "squad_or_namespace", ";", "squad", "namespace"), "squad", "$1", "squad_or_namespace", ";?([^;]+).*"), "squad_or_namespace", "", "squad_or_namespace", ".*")
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: '{{ $labels.service_id }} (squad {{ $labels.squad }}) has had credit reservations pending with the customer service for 10 minutes or more ({{ printf "%.0f" $value }} now).'
+          runbook_url: "https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/LoanCreditReservationsPendingTooLong.md"
+      # Mirrors OutboxParkedSignalMissing: the loan service is up (it exports its
+      # outbox metrics) but neither reservation gauge, so the two alerts above
+      # could never fire. Both gauges must be registered at start-up. Scoped to
+      # the loan lifecycle service; other relays do not hold credit reservations.
+      - alert: LoanCreditReservationSignalMissing
+        expr: |
+          label_replace(label_replace(label_join(
+            group by (namespace, squad, service_id) (outbox_oldest_pending_age_seconds{service_id="svc-ln-loan-lifecycle"})
+              unless on (namespace, service_id) {__name__=~"loan_credit_reservations_(operator|pending)", service_id="svc-ln-loan-lifecycle"},
+            "squad_or_namespace", ";", "squad", "namespace"), "squad", "$1", "squad_or_namespace", ";?([^;]+).*"), "squad_or_namespace", "", "squad_or_namespace", ".*")
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.service_id }} (squad {{ $labels.squad }}) exports outbox metrics but neither loan_credit_reservations_pending nor loan_credit_reservations_operator; a stuck or unsettled credit reservation would not alert."
+          runbook_url: "https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/LoanCreditReservationSignalMissing.md"

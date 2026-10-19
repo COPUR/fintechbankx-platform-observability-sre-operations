@@ -1,0 +1,882 @@
+{
+ "resourceSpans": [
+  {
+   "resource": {
+    "attributes": [
+     {
+      "key": "service.name",
+      "value": {
+       "stringValue": "svc-cus-profile-kyc"
+      }
+     }
+    ]
+   },
+   "scopeSpans": [
+    {
+     "spans": [
+      {
+       "traceId": "5b8efff798038103d269b633813fc60c",
+       "spanId": "eee19b7ec3c1b174",
+       "name": "GET /api/v1/customers/CUST-0A1B2C3D/accounts/123456",
+       "kind": 2,
+       "startTimeUnixNano": "1791441431000000000",
+       "endTimeUnixNano": "1791441431100000000",
+       "attributes": [
+        {
+         "key": "http.route",
+         "value": {
+          "stringValue": "/api/v1/customers/{customerId}/accounts/{accountId}"
+         }
+        },
+        {
+         "key": "url.path",
+         "value": {
+          "stringValue": "/api/v1/customers/CUST-0A1B2C3D/accounts/123456/transactions/987"
+         }
+        },
+        {
+         "key": "http.target",
+         "value": {
+          "stringValue": "/api/v1/consents/0f8fad5b-d9cb-469f-a165-70867728950e/items/42?email=jane.doe@example.test"
+         }
+        },
+        {
+         "key": "url.full",
+         "value": {
+          "stringValue": "https://api.example.test:8443/api/v1/customers/00012345/cards/0f8fad5b-d9cb-469f-a165-70867728950e?pan=4111111111111111"
+         }
+        },
+        {
+         "key": "http.url",
+         "value": {
+          "stringValue": "https://api.example.test:8443/api/v1/customers/00012345/statements/0F8FAD5B-D9CB-469F-A165-70867728950E?from=2026-01-01&iban=GB82WEST12345698765432"
+         }
+        },
+        {
+         "key": "url.query",
+         "value": {
+          "stringValue": "iban=GB82WEST12345698765432"
+         }
+        },
+        {
+         "key": "db.statement",
+         "value": {
+          "stringValue": "select * from customer where customer_id='CUST-0A1B2C3D' and amount > 100.50 limit 10"
+         }
+        },
+        {
+         "key": "db.query.text",
+         "value": {
+          "stringValue": "update account set iban = 'GB82 WEST 1234 5698 7654 32' where id = 42"
+         }
+        },
+        {
+         "key": "fbx.note",
+         "value": {
+          "stringValue": "payer GB82WEST12345698765432 card 4111-1111-1111-1111 mail jane.doe@example.test intl +44 20 7946 0958 uae 971 50 123 4567 eid 784-1990-1234567-1 auth Bearer abc.def-123 proof DPoP xyz~1 id_token eyJhbGciOiJub25l.eyJzdWIiOiJ4In0.c2ln cust CUST-0A1B2C3D"
+         }
+        },
+        {
+         "key": "fbx.customers",
+         "value": {
+          "stringValue": "legacy CUST-00012345 lower CUST-0a1b2c3d"
+         }
+        },
+        {
+         "key": "fbx.correlation_id",
+         "value": {
+          "stringValue": "0f8fad5b-d9cb-469f-a165-70867728950e"
+         }
+        },
+        {
+         "key": "event.time",
+         "value": {
+          "stringValue": "1791441431000 2026-10-08T11:24:48Z"
+         }
+        }
+       ],
+       "events": [
+        {
+         "timeUnixNano": "1791441431050000000",
+         "name": "exception",
+         "attributes": [
+          {
+           "key": "exception.type",
+           "value": {
+            "stringValue": "com.fintechbankx.customer.IdentityLinkException"
+           }
+          },
+          {
+           "key": "exception.message",
+           "value": {
+            "stringValue": "identity link failed for payer GB82WEST12345698765432 card 4111-1111-1111-1111 mail jane.doe@example.test intl +44 20 7946 0958 uae 971 50 123 4567 eid 784-1990-1234567-1 auth Bearer abc.def-123 proof DPoP xyz~1 id_token eyJhbGciOiJub25l.eyJzdWIiOiJ4In0.c2ln cust CUST-0A1B2C3D"
+           }
+          },
+          {
+           "key": "exception.stacktrace",
+           "value": {
+            "stringValue": "com.fintechbankx.customer.IdentityLinkException: customer CUST-0A1B2C3D mail jane.doe@example.test phone +971 50 123 4567 header Bearer abc.def-123\n\tat com.fintechbankx.customer.IdentityLinkService.link(IdentityLinkService.java:42)"
+           }
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "traceId": "5b8efff798038103d269b633813fc60c",
+       "spanId": "eee19b7ec3c1b175",
+       "parentSpanId": "eee19b7ec3c1b174",
+       "name": "POST /api/v1/payments/0F8FAD5B-D9CB-469F-A165-70867728950E",
+       "kind": 3,
+       "startTimeUnixNano": "1791441431010000000",
+       "endTimeUnixNano": "1791441431090000000",
+       "attributes": [
+        {
+         "key": "http.route",
+         "value": {
+          "stringValue": "/api/v1/payments/{paymentId}"
+         }
+        },
+        {
+         "key": "url.path",
+         "value": {
+          "stringValue": "/api/v1/payments/0F8FAD5B-D9CB-469F-A165-70867728950E"
+         }
+        },
+        {
+         "key": "http.response.status_code",
+         "value": {
+          "intValue": "201"
+         }
+        }
+       ]
+      },
+      {
+       "traceId": "5b8efff798038103d269b633813fc60c",
+       "spanId": "eee19b7ec3c1b176",
+       "parentSpanId": "eee19b7ec3c1b174",
+       "name": "deleted-keys",
+       "kind": 1,
+       "startTimeUnixNano": "1791441431020000000",
+       "endTimeUnixNano": "1791441431030000000",
+       "attributes": [
+        {
+         "key": "http.request.header.authorization",
+         "value": {
+          "arrayValue": {
+           "values": [
+            {
+             "stringValue": "Bearer eyJhbGciOiJub25l.eyJzdWIiOiJ4In0.c2ln"
+            }
+           ]
+          }
+         }
+        },
+        {
+         "key": "http.request.header.dpop",
+         "value": {
+          "arrayValue": {
+           "values": [
+            {
+             "stringValue": "secret-dpop"
+            }
+           ]
+          }
+         }
+        },
+        {
+         "key": "http.request.header.cookie",
+         "value": {
+          "arrayValue": {
+           "values": [
+            {
+             "stringValue": "secret-cookie"
+            }
+           ]
+          }
+         }
+        },
+        {
+         "key": "http.request.header.set-cookie",
+         "value": {
+          "arrayValue": {
+           "values": [
+            {
+             "stringValue": "secret-set-cookie"
+            }
+           ]
+          }
+         }
+        },
+        {
+         "key": "http.request.header.x-api-key",
+         "value": {
+          "arrayValue": {
+           "values": [
+            {
+             "stringValue": "secret-x-api-key"
+            }
+           ]
+          }
+         }
+        },
+        {
+         "key": "http.request.header.proxy-authorization",
+         "value": {
+          "arrayValue": {
+           "values": [
+            {
+             "stringValue": "Bearer eyJhbGciOiJub25l.eyJzdWIiOiJ4In0.c2ln"
+            }
+           ]
+          }
+         }
+        },
+        {
+         "key": "http.response.header.authorization",
+         "value": {
+          "arrayValue": {
+           "values": [
+            {
+             "stringValue": "Bearer eyJhbGciOiJub25l.eyJzdWIiOiJ4In0.c2ln"
+            }
+           ]
+          }
+         }
+        },
+        {
+         "key": "http.response.header.dpop",
+         "value": {
+          "arrayValue": {
+           "values": [
+            {
+             "stringValue": "secret-dpop"
+            }
+           ]
+          }
+         }
+        },
+        {
+         "key": "http.response.header.cookie",
+         "value": {
+          "arrayValue": {
+           "values": [
+            {
+             "stringValue": "secret-cookie"
+            }
+           ]
+          }
+         }
+        },
+        {
+         "key": "http.response.header.set-cookie",
+         "value": {
+          "arrayValue": {
+           "values": [
+            {
+             "stringValue": "secret-set-cookie"
+            }
+           ]
+          }
+         }
+        },
+        {
+         "key": "http.response.header.x-api-key",
+         "value": {
+          "arrayValue": {
+           "values": [
+            {
+             "stringValue": "secret-x-api-key"
+            }
+           ]
+          }
+         }
+        },
+        {
+         "key": "http.response.header.proxy-authorization",
+         "value": {
+          "arrayValue": {
+           "values": [
+            {
+             "stringValue": "Bearer eyJhbGciOiJub25l.eyJzdWIiOiJ4In0.c2ln"
+            }
+           ]
+          }
+         }
+        },
+        {
+         "key": "phone",
+         "value": {
+          "stringValue": "+971501234567"
+         }
+        },
+        {
+         "key": "phone_number",
+         "value": {
+          "stringValue": "+971501234567"
+         }
+        },
+        {
+         "key": "mobile",
+         "value": {
+          "stringValue": "+971501234567"
+         }
+        },
+        {
+         "key": "email",
+         "value": {
+          "stringValue": "jane.doe@example.test"
+         }
+        },
+        {
+         "key": "emirates_id",
+         "value": {
+          "stringValue": "784-1990-1234567-1"
+         }
+        },
+        {
+         "key": "national_identity_number",
+         "value": {
+          "stringValue": "784-1990-1234567-1"
+         }
+        },
+        {
+         "key": "customerId",
+         "value": {
+          "stringValue": "CUST-0A1B2C3D"
+         }
+        },
+        {
+         "key": "accountNumber",
+         "value": {
+          "stringValue": "CUST-0A1B2C3D"
+         }
+        },
+        {
+         "key": "account.id",
+         "value": {
+          "stringValue": "CUST-0A1B2C3D"
+         }
+        },
+        {
+         "key": "customer.id",
+         "value": {
+          "stringValue": "CUST-0A1B2C3D"
+         }
+        },
+        {
+         "key": "customer_id",
+         "value": {
+          "stringValue": "CUST-0A1B2C3D"
+         }
+        },
+        {
+         "key": "account_id",
+         "value": {
+          "stringValue": "CUST-0A1B2C3D"
+         }
+        },
+        {
+         "key": "iban",
+         "value": {
+          "stringValue": "CUST-0A1B2C3D"
+         }
+        },
+        {
+         "key": "payment.id",
+         "value": {
+          "stringValue": "CUST-0A1B2C3D"
+         }
+        },
+        {
+         "key": "payment_id",
+         "value": {
+          "stringValue": "CUST-0A1B2C3D"
+         }
+        },
+        {
+         "key": "authorization",
+         "value": {
+          "stringValue": "secret-authorization"
+         }
+        },
+        {
+         "key": "dpop",
+         "value": {
+          "stringValue": "secret-dpop"
+         }
+        },
+        {
+         "key": "cookie",
+         "value": {
+          "stringValue": "secret-cookie"
+         }
+        },
+        {
+         "key": "set-cookie",
+         "value": {
+          "stringValue": "secret-set-cookie"
+         }
+        },
+        {
+         "key": "x-api-key",
+         "value": {
+          "stringValue": "secret-x-api-key"
+         }
+        },
+        {
+         "key": "proxy-authorization",
+         "value": {
+          "stringValue": "secret-proxy-authorization"
+         }
+        },
+        {
+         "key": "http.request.header.Authorization",
+         "value": {
+          "stringValue": "Bearer abc"
+         }
+        },
+        {
+         "key": "Cookie",
+         "value": {
+          "stringValue": "SESSION=x"
+         }
+        },
+        {
+         "key": "phoneNumber",
+         "value": {
+          "stringValue": "0501234567"
+         }
+        },
+        {
+         "key": "customerID",
+         "value": {
+          "stringValue": "CUST-001"
+         }
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "resource": {
+    "attributes": [
+     {
+      "key": "service.name",
+      "value": {
+       "stringValue": "svc-pay-initiation-settlement"
+      }
+     },
+     {
+      "key": "k8s.namespace.name",
+      "value": {
+       "stringValue": "payments"
+      }
+     },
+     {
+      "key": "enduser.id",
+      "value": {
+       "stringValue": "CUST-0A1B2C3D"
+      }
+     },
+     {
+      "key": "customer.id",
+      "value": {
+       "stringValue": "CUST-0A1B2C3D"
+      }
+     },
+     {
+      "key": "fbx.note",
+      "value": {
+       "stringValue": "payer GB82WEST12345698765432 card 4111-1111-1111-1111 mail jane.doe@example.test intl +44 20 7946 0958 uae 971 50 123 4567 eid 784-1990-1234567-1 auth Bearer abc.def-123 proof DPoP xyz~1 id_token eyJhbGciOiJub25l.eyJzdWIiOiJ4In0.c2ln cust CUST-0A1B2C3D"
+      }
+     },
+     {
+      "key": "fbx.secrets",
+      "value": {
+       "stringValue": "basic Basic dXNlcjpwYXNzd29yZA== form grant_type=authorization_code&code=SplxlOBeZQQYbYS6WxSbIA&client_secret=Zx9vQ2wE&password=hunter2&client_assertion=opaque-assertion&refresh_token=r1-opaque cookie SESSION=s3cr3tvalue; JSESSIONID=ABC123def key x-api-key: k-live-123 status code=500 local 050 123 4567 or 0501234567 dial 00971501234567 iban ae070331234567890123456 iban16 BE68539007547034 trace ae12f0e1d2c3b4a5968778695a4b3c2d amex 3782 822463 10005 hdr Set-Cookie: theme=dark; XSRF-TOKEN=abc123"
+      }
+     }
+    ]
+   },
+   "scopeSpans": [
+    {
+     "scope": {
+      "name": "org.springframework.boot",
+      "version": "3.3.6",
+      "attributes": [
+       {
+        "key": "fbx.note",
+        "value": {
+         "stringValue": "payer GB82WEST12345698765432 card 4111-1111-1111-1111 mail jane.doe@example.test intl +44 20 7946 0958 uae 971 50 123 4567 eid 784-1990-1234567-1 auth Bearer abc.def-123 proof DPoP xyz~1 id_token eyJhbGciOiJub25l.eyJzdWIiOiJ4In0.c2ln cust CUST-0A1B2C3D"
+        }
+       },
+       {
+        "key": "fbx.secrets",
+        "value": {
+         "stringValue": "basic Basic dXNlcjpwYXNzd29yZA== form grant_type=authorization_code&code=SplxlOBeZQQYbYS6WxSbIA&client_secret=Zx9vQ2wE&password=hunter2&client_assertion=opaque-assertion&refresh_token=r1-opaque cookie SESSION=s3cr3tvalue; JSESSIONID=ABC123def key x-api-key: k-live-123 status code=500 local 050 123 4567 or 0501234567 dial 00971501234567 iban ae070331234567890123456 iban16 BE68539007547034 trace ae12f0e1d2c3b4a5968778695a4b3c2d amex 3782 822463 10005 hdr Set-Cookie: theme=dark; XSRF-TOKEN=abc123"
+        }
+       },
+       {
+        "key": "fbx.ids",
+        "value": {
+         "stringValue": "pod 66401168-2036-4418-b855-4f3b65b0e73b card 4111111111111111 instance 97150123-4567-4a2b-9c3d-5e6f7a8b9c0d upper 51234567-8901-4234-A567-89ABCDEF0123"
+        }
+       }
+      ]
+     },
+     "spans": [
+      {
+       "traceId": "5b8efff798038103d269b633813fc60d",
+       "spanId": "eee19b7ec3c1b177",
+       "name": "credentials",
+       "kind": 3,
+       "startTimeUnixNano": "1791441431000000000",
+       "endTimeUnixNano": "1791441431100000000",
+       "attributes": [
+        {
+         "key": "fbx.secrets",
+         "value": {
+          "stringValue": "basic Basic dXNlcjpwYXNzd29yZA== form grant_type=authorization_code&code=SplxlOBeZQQYbYS6WxSbIA&client_secret=Zx9vQ2wE&password=hunter2&client_assertion=opaque-assertion&refresh_token=r1-opaque cookie SESSION=s3cr3tvalue; JSESSIONID=ABC123def key x-api-key: k-live-123 status code=500 local 050 123 4567 or 0501234567 dial 00971501234567 iban ae070331234567890123456 iban16 BE68539007547034 trace ae12f0e1d2c3b4a5968778695a4b3c2d amex 3782 822463 10005 hdr Set-Cookie: theme=dark; XSRF-TOKEN=abc123"
+         }
+        }
+       ],
+       "events": [
+        {
+         "timeUnixNano": "1791441431050000000",
+         "name": "credential-leak",
+         "attributes": [
+          {
+           "key": "exception.message",
+           "value": {
+            "stringValue": "basic Basic dXNlcjpwYXNzd29yZA== form grant_type=authorization_code&code=SplxlOBeZQQYbYS6WxSbIA&client_secret=Zx9vQ2wE&password=hunter2&client_assertion=opaque-assertion&refresh_token=r1-opaque cookie SESSION=s3cr3tvalue; JSESSIONID=ABC123def key x-api-key: k-live-123 status code=500 local 050 123 4567 or 0501234567 dial 00971501234567 iban ae070331234567890123456 iban16 BE68539007547034 trace ae12f0e1d2c3b4a5968778695a4b3c2d amex 3782 822463 10005 hdr Set-Cookie: theme=dark; XSRF-TOKEN=abc123"
+           }
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "traceId": "5b8efff798038103d269b633813fc60d",
+       "spanId": "eee19b7ec3c1b178",
+       "parentSpanId": "eee19b7ec3c1b177",
+       "traceState": "fbx1=payer GB82WEST12345698765432 card 4111-1111-1111-1111 mail jane.doe@example.test intl +44 20 7946 0958 uae 971 50 123 4567 eid 784-1990-1234567-1 auth Bearer abc.def-123 proof DPoP xyz~1 id_token eyJhbGciOiJub25l.eyJzdWIiOiJ4In0.c2ln cust CUST-0A1B2C3D,fbx2=basic Basic dXNlcjpwYXNzd29yZA== form grant_type=authorization_code&code=SplxlOBeZQQYbYS6WxSbIA&client_secret=Zx9vQ2wE&password=hunter2&client_assertion=opaque-assertion&refresh_token=r1-opaque cookie SESSION=s3cr3tvalue; JSESSIONID=ABC123def key x-api-key: k-live-123 status code=500 local 050 123 4567 or 0501234567 dial 00971501234567 iban ae070331234567890123456 iban16 BE68539007547034 trace ae12f0e1d2c3b4a5968778695a4b3c2d amex 3782 822463 10005 hdr Set-Cookie: theme=dark; XSRF-TOKEN=abc123",
+       "name": "span-fields",
+       "kind": 1,
+       "startTimeUnixNano": "1791441431010000000",
+       "endTimeUnixNano": "1791441431020000000",
+       "events": [
+        {
+         "timeUnixNano": "1791441431015000000",
+         "name": "payer GB82WEST12345698765432 card 4111-1111-1111-1111 mail jane.doe@example.test intl +44 20 7946 0958 uae 971 50 123 4567 eid 784-1990-1234567-1 auth Bearer abc.def-123 proof DPoP xyz~1 id_token eyJhbGciOiJub25l.eyJzdWIiOiJ4In0.c2ln cust CUST-0A1B2C3D"
+        },
+        {
+         "timeUnixNano": "1791441431016000000",
+         "name": "basic Basic dXNlcjpwYXNzd29yZA== form grant_type=authorization_code&code=SplxlOBeZQQYbYS6WxSbIA&client_secret=Zx9vQ2wE&password=hunter2&client_assertion=opaque-assertion&refresh_token=r1-opaque cookie SESSION=s3cr3tvalue; JSESSIONID=ABC123def key x-api-key: k-live-123 status code=500 local 050 123 4567 or 0501234567 dial 00971501234567 iban ae070331234567890123456 iban16 BE68539007547034 trace ae12f0e1d2c3b4a5968778695a4b3c2d amex 3782 822463 10005 hdr Set-Cookie: theme=dark; XSRF-TOKEN=abc123"
+        }
+       ],
+       "links": [
+        {
+         "traceId": "5b8efff798038103d269b633813fc60e",
+         "spanId": "eee19b7ec3c1b180",
+         "traceState": "fbx=payer GB82WEST12345698765432 card 4111-1111-1111-1111 mail jane.doe@example.test intl +44 20 7946 0958 uae 971 50 123 4567 eid 784-1990-1234567-1 auth Bearer abc.def-123 proof DPoP xyz~1 id_token eyJhbGciOiJub25l.eyJzdWIiOiJ4In0.c2ln cust CUST-0A1B2C3D",
+         "attributes": [
+          {
+           "key": "fbx.note",
+           "value": {
+            "stringValue": "payer GB82WEST12345698765432 card 4111-1111-1111-1111 mail jane.doe@example.test intl +44 20 7946 0958 uae 971 50 123 4567 eid 784-1990-1234567-1 auth Bearer abc.def-123 proof DPoP xyz~1 id_token eyJhbGciOiJub25l.eyJzdWIiOiJ4In0.c2ln cust CUST-0A1B2C3D"
+           }
+          },
+          {
+           "key": "fbx.secrets",
+           "value": {
+            "stringValue": "basic Basic dXNlcjpwYXNzd29yZA== form grant_type=authorization_code&code=SplxlOBeZQQYbYS6WxSbIA&client_secret=Zx9vQ2wE&password=hunter2&client_assertion=opaque-assertion&refresh_token=r1-opaque cookie SESSION=s3cr3tvalue; JSESSIONID=ABC123def key x-api-key: k-live-123 status code=500 local 050 123 4567 or 0501234567 dial 00971501234567 iban ae070331234567890123456 iban16 BE68539007547034 trace ae12f0e1d2c3b4a5968778695a4b3c2d amex 3782 822463 10005 hdr Set-Cookie: theme=dark; XSRF-TOKEN=abc123"
+           }
+          }
+         ]
+        }
+       ],
+       "status": {
+        "code": 2,
+        "message": "payer GB82WEST12345698765432 card 4111-1111-1111-1111 mail jane.doe@example.test intl +44 20 7946 0958 uae 971 50 123 4567 eid 784-1990-1234567-1 auth Bearer abc.def-123 proof DPoP xyz~1 id_token eyJhbGciOiJub25l.eyJzdWIiOiJ4In0.c2ln cust CUST-0A1B2C3D; basic Basic dXNlcjpwYXNzd29yZA== form grant_type=authorization_code&code=SplxlOBeZQQYbYS6WxSbIA&client_secret=Zx9vQ2wE&password=hunter2&client_assertion=opaque-assertion&refresh_token=r1-opaque cookie SESSION=s3cr3tvalue; JSESSIONID=ABC123def key x-api-key: k-live-123 status code=500 local 050 123 4567 or 0501234567 dial 00971501234567 iban ae070331234567890123456 iban16 BE68539007547034 trace ae12f0e1d2c3b4a5968778695a4b3c2d amex 3782 822463 10005 hdr Set-Cookie: theme=dark; XSRF-TOKEN=abc123"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "resource": {
+    "attributes": [
+     {
+      "key": "service.name",
+      "value": {
+       "stringValue": "svc-pay-initiation-settlement"
+      }
+     },
+     {
+      "key": "service.namespace",
+      "value": {
+       "stringValue": "payments"
+      }
+     },
+     {
+      "key": "service.version",
+      "value": {
+       "stringValue": "1.4.2"
+      }
+     },
+     {
+      "key": "service.instance.id",
+      "value": {
+       "stringValue": "2f5eb0c7-e97c-481c-8400-971557252893"
+      }
+     },
+     {
+      "key": "deployment.environment.name",
+      "value": {
+       "stringValue": "prod"
+      }
+     },
+     {
+      "key": "telemetry.sdk.name",
+      "value": {
+       "stringValue": "opentelemetry"
+      }
+     },
+     {
+      "key": "telemetry.sdk.language",
+      "value": {
+       "stringValue": "java"
+      }
+     },
+     {
+      "key": "telemetry.sdk.version",
+      "value": {
+       "stringValue": "1.37.0"
+      }
+     },
+     {
+      "key": "k8s.cluster.name",
+      "value": {
+       "stringValue": "fbx-prod"
+      }
+     },
+     {
+      "key": "k8s.namespace.name",
+      "value": {
+       "stringValue": "payments"
+      }
+     },
+     {
+      "key": "k8s.deployment.name",
+      "value": {
+       "stringValue": "svc-pay-initiation-settlement"
+      }
+     },
+     {
+      "key": "k8s.replicaset.name",
+      "value": {
+       "stringValue": "svc-pay-initiation-settlement-7d9f8b6c5d"
+      }
+     },
+     {
+      "key": "k8s.pod.name",
+      "value": {
+       "stringValue": "svc-pay-initiation-settlement-7d9f8b6c5d-x2x9z"
+      }
+     },
+     {
+      "key": "k8s.pod.uid",
+      "value": {
+       "stringValue": "66401168-2036-4418-b855-4f3b65b0e73b"
+      }
+     },
+     {
+      "key": "k8s.pod.ip",
+      "value": {
+       "stringValue": "10.0.42.17"
+      }
+     },
+     {
+      "key": "k8s.node.name",
+      "value": {
+       "stringValue": "ip-10-0-3-4.me-central-1.compute.internal"
+      }
+     },
+     {
+      "key": "k8s.container.name",
+      "value": {
+       "stringValue": "app"
+      }
+     },
+     {
+      "key": "k8s.container.restart_count",
+      "value": {
+       "stringValue": "0"
+      }
+     },
+     {
+      "key": "container.id",
+      "value": {
+       "stringValue": "ae07c4d1b2a3f4e5d6c7b8a9f0e1d2c3b4a5968778695a4b3c2d1e0f9a8b7c6d"
+      }
+     },
+     {
+      "key": "container.image.name",
+      "value": {
+       "stringValue": "111122223333.dkr.ecr.me-central-1.amazonaws.com/svc-pay-initiation-settlement"
+      }
+     },
+     {
+      "key": "container.image.tag",
+      "value": {
+       "stringValue": "1.4.2"
+      }
+     },
+     {
+      "key": "host.name",
+      "value": {
+       "stringValue": "svc-pay-initiation-settlement-7d9f8b6c5d-x2x9z"
+      }
+     },
+     {
+      "key": "host.id",
+      "value": {
+       "stringValue": "i-0a1b2c3d4e5f60718"
+      }
+     },
+     {
+      "key": "host.arch",
+      "value": {
+       "stringValue": "amd64"
+      }
+     },
+     {
+      "key": "os.type",
+      "value": {
+       "stringValue": "linux"
+      }
+     },
+     {
+      "key": "os.description",
+      "value": {
+       "stringValue": "Linux 6.1.112-122.189.amzn2023.x86_64"
+      }
+     },
+     {
+      "key": "process.pid",
+      "value": {
+       "intValue": "1"
+      }
+     },
+     {
+      "key": "process.executable.path",
+      "value": {
+       "stringValue": "/opt/java/openjdk/bin/java"
+      }
+     },
+     {
+      "key": "process.command_line",
+      "value": {
+       "stringValue": "/opt/java/openjdk/bin/java -XX:MaxRAMPercentage=75 -XX:+ExitOnOutOfMemoryError -Djava.security.egd=file:/dev/urandom org.springframework.boot.loader.launch.JarLauncher"
+      }
+     },
+     {
+      "key": "process.runtime.name",
+      "value": {
+       "stringValue": "OpenJDK Runtime Environment"
+      }
+     },
+     {
+      "key": "process.runtime.version",
+      "value": {
+       "stringValue": "21.0.5+11-LTS"
+      }
+     },
+     {
+      "key": "process.runtime.description",
+      "value": {
+       "stringValue": "Eclipse Adoptium OpenJDK 64-Bit Server VM 21.0.5+11-LTS"
+      }
+     },
+     {
+      "key": "cloud.provider",
+      "value": {
+       "stringValue": "aws"
+      }
+     },
+     {
+      "key": "cloud.platform",
+      "value": {
+       "stringValue": "aws_eks"
+      }
+     },
+     {
+      "key": "cloud.region",
+      "value": {
+       "stringValue": "me-central-1"
+      }
+     },
+     {
+      "key": "cloud.availability_zone",
+      "value": {
+       "stringValue": "me-central-1a"
+      }
+     },
+     {
+      "key": "cloud.account.id",
+      "value": {
+       "stringValue": "111122223333"
+      }
+     },
+     {
+      "key": "fintechbankx.service_id",
+      "value": {
+       "stringValue": "svc-pay-initiation-settlement"
+      }
+     },
+     {
+      "key": "fintechbankx.part_of",
+      "value": {
+       "stringValue": "payments"
+      }
+     }
+    ]
+   },
+   "scopeSpans": [
+    {
+     "scope": {
+      "name": "org.springframework.boot",
+      "version": "3.3.6"
+     },
+     "spans": [
+      {
+       "traceId": "5b8efff798038103d269b633813fc60f",
+       "spanId": "eee19b7ec3c1b179",
+       "traceState": "ot=th:c",
+       "name": "realistic-resource",
+       "kind": 2,
+       "startTimeUnixNano": "1791441431000000000",
+       "endTimeUnixNano": "1791441431100000000",
+       "attributes": [
+        {
+         "key": "http.route",
+         "value": {
+          "stringValue": "/api/v1/payments/{paymentId}"
+         }
+        }
+       ],
+       "status": {
+        "code": 2,
+        "message": "Request processing failed: java.lang.IllegalStateException: settlement window closed for batch 42"
+       }
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

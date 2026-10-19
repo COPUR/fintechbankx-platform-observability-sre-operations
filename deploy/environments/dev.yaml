@@ -1,0 +1,18 @@
+amp:
+  enabled: false
+prometheus:
+  replicas: 2
+  retention: 7d
+  retentionSize: 18GB
+  storage: 25Gi
+tempo:
+  bucket: fintechbankx-dev-obs-traces
+  retention: 72h
+  ingesterReplicas: 3
+  replicationFactor: 3
+loki:
+  chunksBucket: fintechbankx-dev-obs-logs-chunks
+  rulerBucket: fintechbankx-dev-obs-logs-ruler
+  retention: 168h
+grafana:
+  host: grafana.dev.fintechbankx.internal

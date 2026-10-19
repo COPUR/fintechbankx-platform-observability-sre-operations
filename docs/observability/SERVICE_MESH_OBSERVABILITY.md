@@ -1,5 +1,10 @@
 # Service Mesh Observability for Enterprise Banking
 
+> **Status: historic (monolith-era design notes), not a description of what this repository deploys.**
+> Metrics, endpoints and components named below were written for `enterprise-loan-management-system` and are
+> mostly not emitted by the extracted services. The current, validated setup is in
+> [PLATFORM_OBSERVABILITY.md](../observability/PLATFORM_OBSERVABILITY.md).
+
 ## Overview
 
 This document describes the comprehensive observability solution implemented for the Enterprise Loan Management System's service mesh architecture. The solution provides distributed tracing, metrics collection, and log aggregation specifically designed for banking applications with regulatory compliance requirements.
@@ -607,7 +612,7 @@ sampling:
 ### Data Protection
 
 **Sensitive Data Handling:**
-1. **PII Masking:** Customer data automatically masked in logs and traces
+1. **PII Masking:** identifiers, credentials and client IPs in span names, span and span event attributes, log bodies and log attributes are masked or deleted by the collectors; metrics only by key (identifier datapoint keys deleted, resource attributes allow-listed). See [Telemetry redaction](PLATFORM_OBSERVABILITY.md#telemetry-redaction-proposed) for the rules and residual risks
 2. **Encryption:** All data encrypted in transit and at rest
 3. **Access Control:** RBAC for observability components
 4. **Audit Logging:** Complete audit trail for data access
@@ -675,10 +680,10 @@ sum(rate(istio_requests_total{response_code="403"}[5m]))
 
 ## Support and Contacts
 
-**Observability Team:** observability@bank.com  
-**Infrastructure Team:** infrastructure@bank.com  
-**Security Team:** security@bank.com  
-**24/7 Operations:** operations@bank.com  
+**Observability Team:** observability@example.test  
+**Infrastructure Team:** infrastructure@example.test  
+**Security Team:** security@example.test  
+**24/7 Operations:** operations@example.test  
 
 **Documentation:** https://docs.banking.com/observability  
 **Runbooks:** https://docs.banking.com/runbooks  

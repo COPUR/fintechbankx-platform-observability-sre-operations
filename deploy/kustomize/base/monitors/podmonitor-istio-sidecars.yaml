@@ -1,0 +1,26 @@
+# Envoy statistics of meshed pods that are NOT FinTechBankX services (service
+# pods already expose Envoy stats through the merged endpoint above).
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: istio-sidecars
+  labels:
+    app.kubernetes.io/part-of: fintechbankx-observability
+spec:
+  namespaceSelector:
+    any: true
+  selector:
+    matchExpressions:
+      - key: security.istio.io/tlsMode
+        operator: Exists
+      - key: fintechbankx.io/service-id
+        operator: DoesNotExist
+  podMetricsEndpoints:
+    - port: http-envoy-prom
+      path: /stats/prometheus
+      scheme: http
+      interval: 30s
+      metricRelabelings:
+        - sourceLabels: [__name__]
+          regex: "(istio_.+|envoy_listener_ssl_.+|envoy_cluster_ssl_.+|envoy_server_live|envoy_server_uptime)"
+          action: keep

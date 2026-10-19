@@ -1,0 +1,67 @@
+# YACE (yet-another-cloudwatch-exporter) discovery jobs for the managed data
+# plane: Aurora PostgreSQL clusters and Amazon MSK. Resources are discovered by
+# tag fintechbankx.io/observability=enabled (set by the IaC modules), so one
+# exporter per account/region covers every service database and the MSK cluster.
+# Series follow aws_<namespace>_<metric>_<statistic>, e.g. aws_rds_cpuutilization_maximum.
+apiVersion: v1alpha1
+sts-region: me-central-1
+discovery:
+  exportedTagsOnMetrics:
+    AWS/RDS: [fintechbankx.io/service-id, fintechbankx.io/environment]
+    AWS/Kafka: [fintechbankx.io/environment]
+  jobs:
+    - type: AWS/RDS
+      regions: [me-central-1]
+      searchTags:
+        - key: fintechbankx.io/observability
+          value: enabled
+      period: 60
+      length: 300
+      delay: 120
+      addCloudwatchTimestamp: false
+      dimensionNameRequirements: [DBClusterIdentifier]
+      metrics:
+        - name: CPUUtilization
+          statistics: [Average, Maximum]
+        - name: DatabaseConnections
+          statistics: [Average, Maximum]
+        - name: FreeableMemory
+          statistics: [Minimum]
+        - name: AuroraReplicaLag
+          statistics: [Maximum]
+        - name: Deadlocks
+          statistics: [Sum]
+        - name: CommitLatency
+          statistics: [Average]
+        - name: FreeLocalStorage
+          statistics: [Minimum]
+    - type: AWS/Kafka
+      regions: [me-central-1]
+      searchTags:
+        - key: fintechbankx.io/observability
+          value: enabled
+      period: 60
+      length: 300
+      delay: 120
+      metrics:
+        - name: OfflinePartitionsCount
+          statistics: [Maximum]
+        - name: ActiveControllerCount
+          statistics: [Maximum]
+        # Needs enhanced monitoring PER_BROKER or higher.
+        - name: UnderReplicatedPartitions
+          statistics: [Maximum]
+        - name: UnderMinIsrPartitionCount
+          statistics: [Maximum]
+        - name: KafkaDataLogsDiskUsed
+          statistics: [Maximum]
+        # Consumer lag metrics (dimensions Consumer Group, Topic).
+        - name: MaxOffsetLag
+          statistics: [Maximum]
+        # Time lag (seconds) per consumer group/topic: KafkaConsumerGroupStuck.
+        - name: EstimatedMaxTimeLag
+          statistics: [Maximum]
+        - name: SumOffsetLag
+          statistics: [Maximum]
+        - name: EstimatedMaxTimeLag
+          statistics: [Maximum]

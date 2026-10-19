@@ -1,0 +1,7 @@
+# Applied before the Helm releases: namespace and the secrets the charts mount.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: observability
+resources:
+  - namespace.yaml
+  - externalsecrets.yaml

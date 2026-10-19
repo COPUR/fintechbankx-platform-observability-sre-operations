@@ -1,0 +1,16 @@
+# Istio control plane (istio-system is not injected; plain HTTP on 15014).
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: istiod
+  labels:
+    app.kubernetes.io/part-of: fintechbankx-observability
+spec:
+  namespaceSelector:
+    matchNames: [istio-system]
+  selector:
+    matchLabels:
+      istio: pilot
+  endpoints:
+    - port: http-monitoring
+      interval: 30s

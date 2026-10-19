@@ -1,0 +1,159 @@
+# Unit tests for the Sloth-generated multi-window multi-burn-rate SLO alerts.
+# Objective 99.9% -> error budget 0.1%. Page = 14.4x over 1h and 5m (or 6x over
+# 6h and 30m); ticket = 3x over 1d and 2h (or 1x over 3d and 6h).
+rule_files:
+  - ../rules/generated/slo-svc-ln-loan-lifecycle.rules.yml
+evaluation_interval: 1m
+
+tests:
+  # 2% errors for 65 minutes: above 14.4x budget (1.44%) on the 5m and 1h
+  # windows, so the page alert fires; the 2h/1d windows are also above 3x.
+  - name: fast burn pages and tickets
+    interval: 1m
+    input_series:
+      - series: 'http_server_requests_seconds_count{service_id="svc-ln-loan-lifecycle",uri="/api/v1/loans",status="200"}'
+        values: '0+5880x70'
+      - series: 'http_server_requests_seconds_count{service_id="svc-ln-loan-lifecycle",uri="/api/v1/loans",status="500"}'
+        values: '0+120x70'
+    alert_rule_test:
+      - eval_time: 65m
+        alertname: SLOAvailabilityBudgetBurn
+        exp_alerts:
+          - exp_labels: &avail_page
+              severity: critical
+              sloth_severity: page
+              category: availability
+              namespace: lending
+              owner: lending-squad
+              service_id: svc-ln-loan-lifecycle
+              sloth_id: svc-ln-loan-lifecycle-requests-availability
+              sloth_service: svc-ln-loan-lifecycle
+              sloth_slo: requests-availability
+            exp_annotations: &avail_page_ann
+              summary: svc-ln-loan-lifecycle is burning its availability error budget too fast.
+              title: (page) svc-ln-loan-lifecycle requests-availability SLO error budget burn rate is too fast.
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/SLOAvailabilityBudgetBurn.md
+          - exp_labels: &avail_ticket
+              severity: warning
+              sloth_severity: ticket
+              category: availability
+              namespace: lending
+              owner: lending-squad
+              service_id: svc-ln-loan-lifecycle
+              sloth_id: svc-ln-loan-lifecycle-requests-availability
+              sloth_service: svc-ln-loan-lifecycle
+              sloth_slo: requests-availability
+            exp_annotations: &avail_ticket_ann
+              summary: svc-ln-loan-lifecycle is burning its availability error budget too fast.
+              title: (ticket) svc-ln-loan-lifecycle requests-availability SLO error budget burn rate is too fast.
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/SLOAvailabilityBudgetBurn.md
+
+  # 0.05% errors: half the budget, nothing fires.
+  - name: healthy service stays quiet
+    interval: 1m
+    input_series:
+      - series: 'http_server_requests_seconds_count{service_id="svc-ln-loan-lifecycle",uri="/api/v1/loans",status="200"}'
+        values: '0+5997x200'
+      - series: 'http_server_requests_seconds_count{service_id="svc-ln-loan-lifecycle",uri="/api/v1/loans",status="500"}'
+        values: '0+3x200'
+    alert_rule_test:
+      - eval_time: 3h
+        alertname: SLOAvailabilityBudgetBurn
+        exp_alerts: []
+
+  # One minute at 10% errors after three clean hours: the 5m window burns above
+  # 14.4x (2%) but the 1h window does not, so the multi-window guard suppresses
+  # the page; the 6h/3d windows stay under 1x, so no ticket either.
+  - name: short blip does not page
+    interval: 1m
+    input_series:
+      - series: 'http_server_requests_seconds_count{service_id="svc-ln-loan-lifecycle",uri="/api/v1/loans",status="200"}'
+        values: '0+6000x180 1085400 1091400+6000x5'
+      - series: 'http_server_requests_seconds_count{service_id="svc-ln-loan-lifecycle",uri="/api/v1/loans",status="500"}'
+        values: '0x180 600 600x5'
+    alert_rule_test:
+      - eval_time: 183m
+        alertname: SLOAvailabilityBudgetBurn
+        exp_alerts: []
+    promql_expr_test:
+      # Proves the guard is what keeps the page quiet: the short window alone is over 14.4x.
+      - eval_time: 183m
+        expr: count(slo:sli_error:ratio_rate5m{sloth_id="svc-ln-loan-lifecycle-requests-availability"} > 14.4 * 0.001)
+        exp_samples:
+          - labels: '{}'
+            value: 1
+      - eval_time: 183m
+        expr: count(slo:sli_error:ratio_rate1h{sloth_id="svc-ln-loan-lifecycle-requests-availability"} > 14.4 * 0.001)
+        exp_samples: []
+
+  # 0.5% errors for 3h: 5x budget. Above 3x on 2h and 1d (ticket), below 14.4x
+  # and 6x (no page).
+  - name: slow burn tickets only
+    interval: 1m
+    input_series:
+      - series: 'http_server_requests_seconds_count{service_id="svc-ln-loan-lifecycle",uri="/api/v1/loans",status="200"}'
+        values: '0+5970x200'
+      - series: 'http_server_requests_seconds_count{service_id="svc-ln-loan-lifecycle",uri="/api/v1/loans",status="503"}'
+        values: '0+30x200'
+    alert_rule_test:
+      - eval_time: 3h
+        alertname: SLOAvailabilityBudgetBurn
+        exp_alerts:
+          - exp_labels: *avail_ticket
+            exp_annotations: *avail_ticket_ann
+
+  # Actuator traffic is excluded from the SLI: 5xx on /actuator/health must not burn budget.
+  - name: actuator errors are ignored
+    interval: 1m
+    input_series:
+      - series: 'http_server_requests_seconds_count{service_id="svc-ln-loan-lifecycle",uri="/api/v1/loans",status="200"}'
+        values: '0+6000x70'
+      - series: 'http_server_requests_seconds_count{service_id="svc-ln-loan-lifecycle",uri="/actuator/health",status="503"}'
+        values: '0+600x70'
+    alert_rule_test:
+      - eval_time: 65m
+        alertname: SLOAvailabilityBudgetBurn
+        exp_alerts: []
+
+  # Latency SLO 99% under the 0.536870911s bucket: 20% slow requests burn 20x.
+  - name: latency fast burn pages
+    interval: 1m
+    input_series:
+      - series: 'http_server_requests_seconds_count{service_id="svc-ln-loan-lifecycle",uri="/api/v1/loans",status="200"}'
+        values: '0+6000x70'
+      - series: 'http_server_requests_seconds_bucket{service_id="svc-ln-loan-lifecycle",uri="/api/v1/loans",status="200",le="0.536870911"}'
+        values: '0+4800x70'
+      - series: 'http_server_requests_seconds_bucket{service_id="svc-ln-loan-lifecycle",uri="/api/v1/loans",status="200",le="+Inf"}'
+        values: '0+6000x70'
+    alert_rule_test:
+      - eval_time: 65m
+        alertname: SLOLatencyBudgetBurn
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              sloth_severity: page
+              category: latency
+              namespace: lending
+              owner: lending-squad
+              service_id: svc-ln-loan-lifecycle
+              sloth_id: svc-ln-loan-lifecycle-requests-latency
+              sloth_service: svc-ln-loan-lifecycle
+              sloth_slo: requests-latency
+            exp_annotations:
+              summary: svc-ln-loan-lifecycle is burning its latency error budget too fast (p99 above 500ms).
+              title: (page) svc-ln-loan-lifecycle requests-latency SLO error budget burn rate is too fast.
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/SLOLatencyBudgetBurn.md
+          - exp_labels:
+              severity: warning
+              sloth_severity: ticket
+              category: latency
+              namespace: lending
+              owner: lending-squad
+              service_id: svc-ln-loan-lifecycle
+              sloth_id: svc-ln-loan-lifecycle-requests-latency
+              sloth_service: svc-ln-loan-lifecycle
+              sloth_slo: requests-latency
+            exp_annotations:
+              summary: svc-ln-loan-lifecycle is burning its latency error budget too fast (p99 above 500ms).
+              title: (ticket) svc-ln-loan-lifecycle requests-latency SLO error budget burn rate is too fast.
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/SLOLatencyBudgetBurn.md

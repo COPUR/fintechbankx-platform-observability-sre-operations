@@ -1,0 +1,140 @@
+# Unit tests for the Sloth-generated SLO alerts of svc-acc-accounts-ledger
+# (corebanking), the same shape as slo-burn.test.yml for the loan service.
+# Objective 99.9% -> error budget 0.1%. Page = 14.4x over 1h and 5m (or 6x over
+# 6h and 30m); ticket = 3x over 1d and 2h (or 1x over 3d and 6h).
+rule_files:
+  - ../rules/generated/slo-svc-acc-accounts-ledger.rules.yml
+evaluation_interval: 1m
+
+tests:
+  # 2% errors for 65 minutes: above 14.4x budget (1.44%) on the 5m and 1h
+  # windows, so the page alert fires; the 2h/1d windows are also above 3x.
+  - name: ledger fast burn pages and tickets
+    interval: 1m
+    input_series:
+      - series: 'http_server_requests_seconds_count{service_id="svc-acc-accounts-ledger",uri="/api/v1/journal-entries",status="201"}'
+        values: '0+5880x70'
+      - series: 'http_server_requests_seconds_count{service_id="svc-acc-accounts-ledger",uri="/api/v1/journal-entries",status="500"}'
+        values: '0+120x70'
+    alert_rule_test:
+      - eval_time: 65m
+        alertname: SLOAvailabilityBudgetBurn
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              sloth_severity: page
+              category: availability
+              namespace: corebanking
+              owner: corebanking-squad
+              service_id: svc-acc-accounts-ledger
+              sloth_id: svc-acc-accounts-ledger-requests-availability
+              sloth_service: svc-acc-accounts-ledger
+              sloth_slo: requests-availability
+            exp_annotations:
+              summary: svc-acc-accounts-ledger is burning its availability error budget too fast.
+              title: (page) svc-acc-accounts-ledger requests-availability SLO error budget burn rate is too fast.
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/SLOAvailabilityBudgetBurn.md
+          - exp_labels: &avail_ticket
+              severity: warning
+              sloth_severity: ticket
+              category: availability
+              namespace: corebanking
+              owner: corebanking-squad
+              service_id: svc-acc-accounts-ledger
+              sloth_id: svc-acc-accounts-ledger-requests-availability
+              sloth_service: svc-acc-accounts-ledger
+              sloth_slo: requests-availability
+            exp_annotations: &avail_ticket_ann
+              summary: svc-acc-accounts-ledger is burning its availability error budget too fast.
+              title: (ticket) svc-acc-accounts-ledger requests-availability SLO error budget burn rate is too fast.
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/SLOAvailabilityBudgetBurn.md
+
+  # 0.05% errors: half the budget, nothing fires.
+  - name: healthy ledger stays quiet
+    interval: 1m
+    input_series:
+      - series: 'http_server_requests_seconds_count{service_id="svc-acc-accounts-ledger",uri="/api/v1/accounts/{accountId}",status="200"}'
+        values: '0+5997x200'
+      - series: 'http_server_requests_seconds_count{service_id="svc-acc-accounts-ledger",uri="/api/v1/accounts/{accountId}",status="500"}'
+        values: '0+3x200'
+    alert_rule_test:
+      - eval_time: 3h
+        alertname: SLOAvailabilityBudgetBurn
+        exp_alerts: []
+
+  # 0.5% errors for 3h: 5x budget. Above 3x on 2h and 1d (ticket), below 14.4x
+  # and 6x (no page).
+  - name: ledger slow burn tickets only
+    interval: 1m
+    input_series:
+      - series: 'http_server_requests_seconds_count{service_id="svc-acc-accounts-ledger",uri="/api/v1/journal-entries",status="201"}'
+        values: '0+5970x200'
+      - series: 'http_server_requests_seconds_count{service_id="svc-acc-accounts-ledger",uri="/api/v1/journal-entries",status="503"}'
+        values: '0+30x200'
+    alert_rule_test:
+      - eval_time: 3h
+        alertname: SLOAvailabilityBudgetBurn
+        exp_alerts:
+          - exp_labels: *avail_ticket
+            exp_annotations: *avail_ticket_ann
+
+  # Actuator traffic (management port 8081) is excluded from the SLI, and another
+  # service's 5xx burns its own budget, not the ledger's.
+  - name: actuator and other services' errors do not burn the ledger budget
+    interval: 1m
+    input_series:
+      - series: 'http_server_requests_seconds_count{service_id="svc-acc-accounts-ledger",uri="/api/v1/journal-entries",status="201"}'
+        values: '0+6000x70'
+      - series: 'http_server_requests_seconds_count{service_id="svc-acc-accounts-ledger",uri="/actuator/health",status="503"}'
+        values: '0+600x70'
+      - series: 'http_server_requests_seconds_count{service_id="svc-ln-loan-lifecycle",uri="/api/v1/loans",status="500"}'
+        values: '0+600x70'
+    alert_rule_test:
+      - eval_time: 65m
+        alertname: SLOAvailabilityBudgetBurn
+        exp_alerts: []
+
+  # Latency SLO 99% under the 0.536870911s bucket (a Micrometer default timer
+  # bucket; the ledger sets percentiles-histogram for http.server.requests):
+  # 20% slow requests burn 20x.
+  - name: ledger latency fast burn pages
+    interval: 1m
+    input_series:
+      - series: 'http_server_requests_seconds_count{service_id="svc-acc-accounts-ledger",uri="/api/v1/journal-entries",status="201"}'
+        values: '0+6000x70'
+      - series: 'http_server_requests_seconds_bucket{service_id="svc-acc-accounts-ledger",uri="/api/v1/journal-entries",status="201",le="0.536870911"}'
+        values: '0+4800x70'
+      - series: 'http_server_requests_seconds_bucket{service_id="svc-acc-accounts-ledger",uri="/api/v1/journal-entries",status="201",le="+Inf"}'
+        values: '0+6000x70'
+    alert_rule_test:
+      - eval_time: 65m
+        alertname: SLOLatencyBudgetBurn
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              sloth_severity: page
+              category: latency
+              namespace: corebanking
+              owner: corebanking-squad
+              service_id: svc-acc-accounts-ledger
+              sloth_id: svc-acc-accounts-ledger-requests-latency
+              sloth_service: svc-acc-accounts-ledger
+              sloth_slo: requests-latency
+            exp_annotations:
+              summary: svc-acc-accounts-ledger is burning its latency error budget too fast (p99 above 500ms).
+              title: (page) svc-acc-accounts-ledger requests-latency SLO error budget burn rate is too fast.
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/SLOLatencyBudgetBurn.md
+          - exp_labels:
+              severity: warning
+              sloth_severity: ticket
+              category: latency
+              namespace: corebanking
+              owner: corebanking-squad
+              service_id: svc-acc-accounts-ledger
+              sloth_id: svc-acc-accounts-ledger-requests-latency
+              sloth_service: svc-acc-accounts-ledger
+              sloth_slo: requests-latency
+            exp_annotations:
+              summary: svc-acc-accounts-ledger is burning its latency error budget too fast (p99 above 500ms).
+              title: (ticket) svc-acc-accounts-ledger requests-latency SLO error budget burn rate is too fast.
+              runbook_url: https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/SLOLatencyBudgetBurn.md

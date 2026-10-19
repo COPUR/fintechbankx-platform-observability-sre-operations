@@ -1,0 +1,153 @@
+# Open Data squad: the history-guard check of the products catalog
+# (fintechbankx-openfinance-open-data-products-catalog, chart
+# open-products-catalog-service, templates/history-guard-check.yaml).
+# Two workloads run fbx_history_guard.verify() as the service's runtime role
+# and exit non-zero unless it answers "armed, intact":
+#   CronJob open-products-catalog-service-history-guard-check, every 15
+#     minutes. Its Jobs are named <cronjob>-<scheduled minutes>, and a Job
+#     made by hand with `kubectl create job --from=cronjob/...` can have any
+#     name, so they are matched by owner (kube_job_owner), not by name.
+#   Job open-products-catalog-service-history-guard-gate, a Helm pre-upgrade
+#     hook with no owner, matched by its exact name.
+# Both run in namespace open-finance with backoffLimit 0, so one failed pod
+# fails the Job. kube-state-metrics then reports kube_job_status_failed{reason}
+# = 1 for the reason that applies (BackoffLimitExceeded: the check exited
+# non-zero; DeadlineExceeded: it ran past activeDeadlineSeconds 300).
+# A Job can also fail before any pod fails: when activeDeadlineSeconds runs out
+# and no pod is running (pod creation refused by a ResourceQuota or an
+# admission webhook), the Job controller sets the Failed condition
+# (DeadlineExceeded) and status.failed stays 0. kube-state-metrics v2 then
+# reports only a reason-less kube_job_status_failed 0, so the rule also takes
+# kube_job_failed{condition="true"} == 1 (the metric the default KubeJobFailed
+# reads), for Jobs that kube_job_status_failed does not already report; such
+# an alert has no reason label.
+# The alert fires while the failed Job object exists: the CronJob keeps its
+# last 3 failed Jobs (failedJobsHistoryLimit) and the gate stays until the next
+# upgrade attempt, so a later successful run does not clear it. A failed check
+# means the history guard may have been off; someone has to find out why
+# before deleting the failed Job (runbook). A failing scheduled verify() on an
+# environment is a release blocker for it, hence critical (pages).
+# Routing: kube-state-metrics series carry no squad, and the namespace fallback
+# for open-finance reaches the open-finance squad, not the Open Data squad that
+# owns the catalog, so the rule sets squad and service_id itself.
+groups:
+  - name: fintechbankx-open-data-products
+    rules:
+      - alert: OpenProductsHistoryGuardCheckFailed
+        expr: |
+          max by (namespace, job_name, reason) (
+            (
+              kube_job_status_failed{namespace="open-finance"} > 0
+              or on (namespace, job_name)
+              kube_job_failed{namespace="open-finance", condition="true"} == 1
+            )
+            and on (namespace, job_name)
+            (
+              kube_job_owner{namespace="open-finance", owner_kind="CronJob", owner_name="open-products-catalog-service-history-guard-check"}
+              or
+              kube_job_status_failed{namespace="open-finance", job_name="open-products-catalog-service-history-guard-gate"}
+            )
+          )
+        labels:
+          severity: critical
+          squad: open-data
+          service_id: svc-of-open-products-catalog
+        annotations:
+          summary: 'History-guard check Job {{ $labels.job_name }} failed in {{ $labels.namespace }}{{ with $labels.reason }} ({{ . }}){{ end }}: the open-products-catalog history guard may not be armed and intact, and releases to this environment are blocked.'
+          description: 'fbx_history_guard.verify() did not answer "armed, intact" as the runtime role, or the check could not run to the end. Until the cause is known the append-only product history may be unprotected: do not promote or upgrade open-products-catalog-service in {{ $labels.namespace }}. The alert stays until the failed Job is deleted after the investigation.'
+          runbook_url: "https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OpenProductsHistoryGuardCheckFailed.md"
+      # Companion: the check is not running. kube-state-metrics v2 reports per
+      # CronJob kube_cronjob_status_last_successful_time (status.lastSuccessfulTime,
+      # only once a run has succeeded), kube_cronjob_created and
+      # kube_cronjob_spec_suspend. The alert fires, with label state, when the
+      # verify CronJob in open-finance
+      #   suspended:         is suspended (spec.suspend true), at once;
+      #   no_recent_success: last succeeded more than 45 minutes (three
+      #                      schedules) ago and is not suspended;
+      #   never_succeeded:   was created more than 45 minutes ago, has never
+      #                      succeeded and is not suspended.
+      # Same severity reasoning as above: without a recent successful verify()
+      # the environment's releases are blocked. A deleted or never-deployed
+      # CronJob has no series and does not raise this alert; it raises
+      # OpenProductsHistoryGuardCheckMissing (below) while the products
+      # Deployment exists.
+      - alert: OpenProductsHistoryGuardCheckNotRunning
+        expr: |
+          label_replace(
+            max by (namespace, cronjob) (
+              kube_cronjob_spec_suspend{namespace="open-finance", cronjob="open-products-catalog-service-history-guard-check"} == 1
+            ),
+            "state", "suspended", "", "")
+          or
+          label_replace(
+            (
+              time() - max by (namespace, cronjob) (
+                kube_cronjob_status_last_successful_time{namespace="open-finance", cronjob="open-products-catalog-service-history-guard-check"}
+              ) > 2700
+            )
+            unless on (namespace, cronjob)
+            (kube_cronjob_spec_suspend{namespace="open-finance", cronjob="open-products-catalog-service-history-guard-check"} == 1),
+            "state", "no_recent_success", "", "")
+          or
+          label_replace(
+            (
+              time() - max by (namespace, cronjob) (
+                kube_cronjob_created{namespace="open-finance", cronjob="open-products-catalog-service-history-guard-check"}
+              ) > 2700
+            )
+            unless on (namespace, cronjob)
+            kube_cronjob_status_last_successful_time{namespace="open-finance", cronjob="open-products-catalog-service-history-guard-check"}
+            unless on (namespace, cronjob)
+            (kube_cronjob_spec_suspend{namespace="open-finance", cronjob="open-products-catalog-service-history-guard-check"} == 1),
+            "state", "never_succeeded", "", "")
+        labels:
+          severity: critical
+          squad: open-data
+          service_id: svc-of-open-products-catalog
+        annotations:
+          summary: 'History-guard check CronJob {{ $labels.cronjob }} in {{ $labels.namespace }} {{ if eq $labels.state "suspended" }}is suspended{{ else if eq $labels.state "never_succeeded" }}has had no successful run since it was created more than 45 minutes ago{{ else }}has had no successful run for more than 45 minutes (three schedules){{ end }}: there is no recent successful fbx_history_guard.verify() run, so nobody knows whether the open-products-catalog history guard is armed and intact, and releases to this environment are blocked.'
+          description: 'The 15-minute history-guard check is a release blocker for {{ $labels.namespace }}: do not promote or upgrade open-products-catalog-service there until the CronJob runs and a run succeeds. A run that fails pages separately as OpenProductsHistoryGuardCheckFailed.'
+          runbook_url: "https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OpenProductsHistoryGuardCheckNotRunning.md"
+      # Companion: the check is missing. A CronJob that was deleted, never
+      # deployed, or not rendered (the chart renders it only with
+      # externalSecret.enabled, default true) has no kube_cronjob_* series, so
+      # the rule above cannot see it. This one fires when Deployment
+      # open-products-catalog-service exists in open-finance
+      # (kube_deployment_created) and CronJob
+      # open-products-catalog-service-history-guard-check does not
+      # (kube_cronjob_created). Keyed on the Deployment, not a bare absent(), so
+      # it stays silent where the products service is not deployed. Same
+      # namespace scope as the two rules above (the chart's default namespace,
+      # the platform contract for svc-of-* services).
+      # for: 10m covers the legitimate gaps: helm creates a Deployment before a
+      # CronJob and deletes the CronJob first (helm v3.16 releaseutil
+      # InstallOrder, UninstallOrder; seconds apart), then the kube-state-metrics
+      # watch and the 30 s scrape and evaluation intervals. Ten minutes is shorter
+      # than one 15-minute schedule. The pre-upgrade gate Job (activeDeadlineSeconds
+      # 300) adds no gap: helm install runs no pre-upgrade hook, and on the first
+      # upgrade that adds the CronJob the Deployment of the older chart has run
+      # without it, so the alert is already firing and clears once the gate passes
+      # and the CronJob is created.
+      # Without kube-state-metrics every kube_* series ends and this rule, like
+      # the two above, resolves instead of firing (no inhibit rule needed); the
+      # default TargetDown raises a kube-state-metrics target that is down. Same
+      # labels and severity reasoning as above; label cronjob (set by
+      # label_replace, so the annotations can read it) names what is missing.
+      - alert: OpenProductsHistoryGuardCheckMissing
+        expr: |
+          label_replace(
+            max by (namespace, deployment) (
+              kube_deployment_created{namespace="open-finance", deployment="open-products-catalog-service"}
+            )
+            unless on (namespace)
+            kube_cronjob_created{namespace="open-finance", cronjob="open-products-catalog-service-history-guard-check"},
+            "cronjob", "open-products-catalog-service-history-guard-check", "", "")
+        for: 10m
+        labels:
+          severity: critical
+          squad: open-data
+          service_id: svc-of-open-products-catalog
+        annotations:
+          summary: 'History-guard check CronJob {{ $labels.cronjob }} is missing from {{ $labels.namespace }} although Deployment {{ $labels.deployment }} exists there: no fbx_history_guard.verify() run is scheduled, so nobody knows whether the open-products-catalog history guard is armed and intact, and releases to this environment are blocked.'
+          description: 'The 15-minute history-guard check is a release blocker for {{ $labels.namespace }}: do not promote or upgrade open-products-catalog-service there until the CronJob exists again and a run succeeds. The only upgrade allowed is the one that restores it: helm upgrade with the deployed chart version and values re-creates a CronJob deleted by hand (the chart renders none when externalSecret.enabled is false).'
+          runbook_url: "https://github.com/COPUR/fintechbankx-platform-observability-sre-operations/blob/main/docs/runbooks/OpenProductsHistoryGuardCheckMissing.md"

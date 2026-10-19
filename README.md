@@ -31,6 +31,38 @@ Bu repository, FinTechBankX DDD/EDA dönüşümünde **svc-obs-sre** servis yetk
 - Paylaşımlı DB anti-pattern'i; cross-context doğrudan tablo erişimi.
 - Platform dışı gizli bilgi/anahtar yönetimi (merkezi policy dışında local hardcode).
 
+## What this repository provides (Proposed)
+
+Deployable observability and SRE assets for namespace `observability` on the FinTechBankX EKS clusters
+(dev, staging, prod; region me-central-1). Status is **Proposed** until the Observability and SRE Squad
+releases it; nothing here has been applied to a cluster. Details:
+[docs/observability/PLATFORM_OBSERVABILITY.md](docs/observability/PLATFORM_OBSERVABILITY.md).
+
+| Area | Path |
+|---|---|
+| Pinned charts and environments (kube-prometheus-stack, Loki, Tempo, OTel Collector agent + gateway, Grafana) | [deploy/helmfile.yaml.gotmpl](deploy/helmfile.yaml.gotmpl), [deploy/values](deploy/values), [deploy/environments](deploy/environments) |
+| Namespace, ExternalSecrets, monitors, PrometheusRules, dashboards, YACE | [deploy/kustomize](deploy/kustomize) |
+| SLO definitions (Sloth) | [slo](slo) |
+| Prometheus rules and promtool unit tests | [prometheus/rules](prometheus/rules), [prometheus/tests](prometheus/tests) |
+| Runbooks, one per alert | [docs/runbooks](docs/runbooks/README.md) |
+| Resilience drills | [scripts/operations/drills](scripts/operations/drills) |
+| Validation (local and CI) | [scripts/validate/validate-all.sh](scripts/validate/validate-all.sh), [.github/workflows/observability-validation.yml](.github/workflows/observability-validation.yml) |
+
+### How a service is onboarded
+
+A service chart that follows the platform contract needs nothing extra: pods labelled
+`fintechbankx.io/service-id=<service id>` with the `prometheus.io/*` annotations for the management port 8081
+are scraped through Istio merged metrics and get a `service_id` label on every series; traces and OTLP logs go
+to `otel-collector.observability.svc.cluster.local:4317` (gRPC) or `:4318` (HTTP). To get SLO alerts, add
+`slo/<service id>.yaml` and run `scripts/rules/generate.sh`.
+
+### Validate locally
+
+```bash
+scripts/ci/install-tools.sh build/tools/bin && export PATH="$PWD/build/tools/bin:$PATH"
+scripts/validate/validate-all.sh all
+```
+
 ## Mühendislik Standartları
 - **TDD öncelikli** geliştirme, birim test + entegrasyon testi.
 - **Clean Architecture**: Domain katmanı framework bağımsız.
@@ -60,13 +92,6 @@ Bu repository, FinTechBankX DDD/EDA dönüşümünde **svc-obs-sre** servis yetk
 ## Katkı
 - Katkı süreci için `CONTRIBUTING.md` ve squad runbook'ları izlenmelidir.
 - PR'larda mimari kararlar ADR veya backlog referansı ile ilişkilendirilmelidir.
-
-## Cell-Based Architecture
-
-This repository participates in the FinTechBankX cell-based resilience program.
-
-- Plan: \
-- Backlog: \
 
 <!-- cell-architecture-start -->
 ## Cell-Based Architecture
