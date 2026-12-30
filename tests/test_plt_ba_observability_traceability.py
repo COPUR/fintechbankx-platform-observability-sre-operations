@@ -636,6 +636,85 @@ class TestPlt780TraceabilityDomainAndService(unittest.TestCase):
             reloaded_empty = JsonlAuditStore(jpath)
             self.assertEqual(len(reloaded_empty.list_audit_entries()), 0)
 
+    def test_cli_reports_audit_chain_tampering_and_adapter_symlink_confinement(self) -> None:
+        from observability_traceability.adapters import RepoEvidenceAdapter
+        from scripts.validate import observability_traceability_check as cli
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            base = pathlib.Path(tmpdir)
+            outside = base / "outside.md"
+            outside.write_text("outside secret\n", encoding="utf-8")
+
+            repo = base / "repo"
+            (repo / "docs" / "runbooks").mkdir(parents=True)
+            (repo / "slo").mkdir(parents=True)
+            (repo / "docs" / "README.md").write_text("# Docs\n", encoding="utf-8")
+            (repo / "docs" / "runbooks" / "SLOAvailabilityBudgetBurn.md").write_text(
+                "# Runbook\n", encoding="utf-8"
+            )
+            (repo / "slo" / "svc-demo.yaml").write_text(
+                "version: prometheus/v1\n"
+                "service: svc-demo\n"
+                "slos:\n"
+                "  - name: requests-availability\n"
+                "    sli:\n"
+                "      events:\n"
+                "        error_query: sum(rate(errors[5m]))\n"
+                "        total_query: sum(rate(total[5m]))\n"
+                "    alerting:\n"
+                "      name: SLOAvailabilityBudgetBurn\n"
+                "      annotations:\n"
+                "        runbook_url: https://example.invalid/docs/runbooks/SLOAvailabilityBudgetBurn.md\n",
+                encoding="utf-8",
+            )
+            escape_link = repo / "docs" / "escape.md"
+            escape_link.symlink_to(outside)
+
+            adapter = RepoEvidenceAdapter(repo)
+            self.assertIsNone(adapter._resolve_confined("docs/escape.md"))
+            self.assertFalse(adapter.artifact_exists("docs/escape.md"))
+            self.assertTrue(
+                adapter.indicator_exists("slo/svc-demo.yaml", "SLOAvailabilityBudgetBurn")
+            )
+
+            store_path = base / "audit.jsonl"
+            out_buf = io.StringIO()
+            with mock.patch.dict(
+                os.environ,
+                {
+                    "FBX_REPO_ROOT": str(repo),
+                    "FBX_CHOREOGRAPHY_REF": "docs/README.md",
+                    "FBX_AUDIT_STORE_PATH": str(store_path),
+                    "FBX_ACTOR_ROLE": "owner",
+                },
+                clear=False,
+            ), redirect_stdout(out_buf):
+                rc_ok = cli.main([])
+            self.assertEqual(rc_ok, 0)
+            self.assertIn("traceability-audit: OK", out_buf.getvalue())
+
+            # Tamper with persisted JSONL entry and verify CLI reports audit chain failure.
+            lines = store_path.read_text(encoding="utf-8").splitlines()
+            tampered = json.loads(lines[0])
+            tampered["entry"]["indicator"] = "tampered-cli-indicator"
+            lines[0] = json.dumps(tampered, sort_keys=True)
+            store_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+            err_buf = io.StringIO()
+            with mock.patch.dict(
+                os.environ,
+                {
+                    "FBX_REPO_ROOT": str(repo),
+                    "FBX_CHOREOGRAPHY_REF": "docs/README.md",
+                    "FBX_AUDIT_STORE_PATH": str(store_path),
+                    "FBX_ACTOR_ROLE": "owner",
+                },
+                clear=False,
+            ), mock.patch("sys.stderr", err_buf):
+                rc_tampered = cli.main([])
+            self.assertEqual(rc_tampered, 1)
+            self.assertIn("traceability-audit: FAIL audit chain:", err_buf.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()
