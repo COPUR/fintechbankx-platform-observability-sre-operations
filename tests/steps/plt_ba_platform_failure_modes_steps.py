@@ -1,4 +1,4 @@
-"""Executable Gherkin step definitions for PLT-769 failure mode & continuity idempotency."""
+"""Executable Gherkin step definitions for PLT-769 / PLT-776 failure mode & continuity reviews."""
 from __future__ import annotations
 
 import pathlib
@@ -28,6 +28,7 @@ class ScenarioContext:
     before_record_count: int = 0
     before_audit_count: int = 0
     before_chain_head: str = ""
+    audit_export: Any = None
     executed_steps: list[str] = field(default_factory=list)
 
 
@@ -177,6 +178,42 @@ def step_then_fails_closed_zero_corruption(ctx: ScenarioContext) -> None:
         raise AssertionError("Audit chain corrupted after rejected request")
 
 
+def step_then_audit_trail_export_verifies(ctx: ScenarioContext, card_id: str) -> None:
+    from failure_mode_continuity.domain import AuditTrailQuery, verify_audit_trail_export
+
+    snapshot = ctx.service.query_audit_trail(AuditTrailQuery(card_id=card_id))
+    if not snapshot.chain_valid or snapshot.total_entries != 1:
+        raise AssertionError(f"Unexpected audit trail snapshot: {snapshot}")
+    export = ctx.service.export_audit_trail(
+        card_id=card_id, choreography_ref=ctx.choreography_ref
+    )
+    ctx.audit_export = export
+    verification = verify_audit_trail_export(export.to_dict(), strict_anonymity=True)
+    if not verification.valid or verification.entry_count != 1:
+        raise AssertionError(f"Exported audit trail failed verification: {verification}")
+
+
+def step_then_tampered_audit_trail_rejected(ctx: ScenarioContext) -> None:
+    from failure_mode_continuity.domain import (
+        AuditTrailIntegrityError,
+        verify_audit_trail_export,
+    )
+
+    export = ctx.service.export_audit_trail(
+        card_id=ctx.request.card_id, choreography_ref=ctx.choreography_ref
+    )
+    tampered = export.to_dict()
+    tampered["entries"][0]["recovery_ref"] = "docs/runbooks/TamperedRunbook.md"
+    verification = verify_audit_trail_export(tampered, strict_anonymity=True)
+    if verification.valid:
+        raise AssertionError("Tampered audit trail export must fail verification")
+    try:
+        ctx.service.require_valid_audit_trail_export(tampered)
+    except AuditTrailIntegrityError:
+        return
+    raise AssertionError("Expected AuditTrailIntegrityError for tampered audit trail export")
+
+
 STEP_PATTERNS: list[tuple[re.Pattern[str], Any]] = [
     (
         re.compile(r'^the PLT-BA service domain follows choreography reference "([^"]+)"$'),
@@ -191,6 +228,10 @@ STEP_PATTERNS: list[tuple[re.Pattern[str], Any]] = [
         step_then_atomic_auditable_outcome,
     ),
     (
+        re.compile(r'^the audit trail export for "([^"]+)" verifies cleanly with intact hash chain$'),
+        step_then_audit_trail_export_verifies,
+    ),
+    (
         re.compile(r'^a malformed or out-of-policy request for "([^"]+)"$'),
         step_given_malformed_request,
     ),
@@ -201,6 +242,10 @@ STEP_PATTERNS: list[tuple[re.Pattern[str], Any]] = [
     (
         re.compile(r"^it fails closed with an explicit error and zero state corruption$"),
         step_then_fails_closed_zero_corruption,
+    ),
+    (
+        re.compile(r"^any tampering with the audit trail export is rejected fail-closed$"),
+        step_then_tampered_audit_trail_rejected,
     ),
 ]
 
