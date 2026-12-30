@@ -1,4 +1,4 @@
-"""Executable Gherkin step definitions for PLT-769 / PLT-776 failure mode & continuity reviews."""
+"""Executable Gherkin step definitions for PLT-769 / PLT-776 / PLT-796 failure mode & continuity reviews."""
 from __future__ import annotations
 
 import pathlib
@@ -214,6 +214,85 @@ def step_then_tampered_audit_trail_rejected(ctx: ScenarioContext) -> None:
     raise AssertionError("Expected AuditTrailIntegrityError for tampered audit trail export")
 
 
+def step_then_schema_valid_raw_payload_validates(ctx: ScenarioContext, card_id: str) -> None:
+    before_records = len(ctx.store.list_records())
+    before_entries = len(ctx.store.list_audit_entries())
+    raw_payload = {
+        "card_id": card_id,
+        "use_case_id": "UC-BA-01",
+        "feature_set_id": "BA-FS-01",
+        "feature_id": "BA-F01",
+        "failure_mode_id": "FM-OUTBOX-STALL-002",
+        "choreography_ref": ctx.choreography_ref,
+        "detection_ref": "prometheus/rules/kafka-outbox.rules.yml",
+        "detection_signal": "OutboxRelayStalled",
+        "recovery_ref": "docs/runbooks/OutboxRelayStalled.md",
+        "rto_seconds": 900,
+        "actor_role": "owner",
+        "idempotency_key": "fm-raw-step-001",
+    }
+    report = ctx.service.validate_raw_review_payload(raw_payload)
+    if not report.complete:
+        raise AssertionError(f"Expected complete raw validation report, got {report.issues}")
+    if len(ctx.store.list_records()) != before_records:
+        raise AssertionError("Raw payload validation must perform zero record writes")
+    if len(ctx.store.list_audit_entries()) != before_entries:
+        raise AssertionError("Raw payload validation must perform zero audit writes")
+
+
+def step_then_malformed_raw_payloads_rejected(ctx: ScenarioContext) -> None:
+    from failure_mode_continuity.domain import InputValidationError
+
+    before_records = len(ctx.store.list_records())
+    before_entries = len(ctx.store.list_audit_entries())
+    before_head = ctx.store.head_hash()
+
+    malformed_samples = [
+        {
+            "card_id": "PLT-796",
+            "use_case_id": "UC-BA-01",
+            "feature_set_id": "BA-FS-01",
+            "feature_id": "BA-F01",
+            "failure_mode_id": "FM-BAD-1",
+            "choreography_ref": "docs/README.md",
+            "detection_ref": "prometheus/rules/kafka-outbox.rules.yml",
+            "detection_signal": "OutboxRelayStalled",
+            "recovery_ref": "docs/runbooks/OutboxRelayStalled.md",
+            "rto_seconds": True,
+            "actor_role": "owner",
+            "idempotency_key": "fm-raw-bad-1",
+            "extra_injected": "bad",
+        },
+        {
+            "card_id": "PLT-796\nINJECT",
+            "use_case_id": "UC-BA-01",
+            "feature_set_id": "BA-FS-01",
+            "feature_id": "BA-F01",
+            "failure_mode_id": "FM-BAD-2",
+            "choreography_ref": "docs/README.md",
+            "detection_ref": "prometheus/rules/kafka-outbox.rules.yml",
+            "detection_signal": "OutboxRelayStalled",
+            "recovery_ref": "docs/runbooks/OutboxRelayStalled.md",
+            "rto_seconds": 900,
+            "actor_role": "owner",
+            "idempotency_key": "fm-raw-bad-2",
+        },
+    ]
+    for sample in malformed_samples:
+        try:
+            ctx.service.process_raw_review_payload(sample)
+        except InputValidationError:
+            continue
+        raise AssertionError(f"Expected InputValidationError for malformed payload: {sample}")
+
+    if len(ctx.store.list_records()) != before_records:
+        raise AssertionError("Malformed raw payload mutated records")
+    if len(ctx.store.list_audit_entries()) != before_entries:
+        raise AssertionError("Malformed raw payload mutated audit entries")
+    if ctx.store.head_hash() != before_head:
+        raise AssertionError("Malformed raw payload changed audit head hash")
+
+
 STEP_PATTERNS: list[tuple[re.Pattern[str], Any]] = [
     (
         re.compile(r'^the PLT-BA service domain follows choreography reference "([^"]+)"$'),
@@ -232,6 +311,12 @@ STEP_PATTERNS: list[tuple[re.Pattern[str], Any]] = [
         step_then_audit_trail_export_verifies,
     ),
     (
+        re.compile(
+            r'^a schema-valid raw payload for "([^"]+)" parses and validates cleanly with zero state writes$'
+        ),
+        step_then_schema_valid_raw_payload_validates,
+    ),
+    (
         re.compile(r'^a malformed or out-of-policy request for "([^"]+)"$'),
         step_given_malformed_request,
     ),
@@ -246,6 +331,12 @@ STEP_PATTERNS: list[tuple[re.Pattern[str], Any]] = [
     (
         re.compile(r"^any tampering with the audit trail export is rejected fail-closed$"),
         step_then_tampered_audit_trail_rejected,
+    ),
+    (
+        re.compile(
+            r"^malformed raw input payloads are rejected fail-closed with zero state corruption$"
+        ),
+        step_then_malformed_raw_payloads_rejected,
     ),
 ]
 
