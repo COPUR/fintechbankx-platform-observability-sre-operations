@@ -4,6 +4,7 @@ Service-level architecture, contracts, and test references for `fintechbankx-pla
 
 - [Platform observability (deployment, mesh model, onboarding, SLOs, AWS dependencies)](observability/PLATFORM_OBSERVABILITY.md)
 - [Failure mode and business continuity review (idempotency)](observability/FAILURE_MODE_CONTINUITY_REVIEW.md)
+- [Observability requirements traceability and audit trail](observability/OBSERVABILITY_REQUIREMENTS_TRACEABILITY.md)
 - [Runbooks (one per alert)](runbooks/README.md)
 - [Cell-based architecture plan](architecture/CELL_BASED_ARCHITECTURE_IMPLEMENTATION_PLAN.md)
 - [Cell architecture backlog board](project-management/CELL_ARCHITECTURE_BACKLOG_BOARD.md)

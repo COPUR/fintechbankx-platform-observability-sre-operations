@@ -1,0 +1,55 @@
+"""Platform observability requirements traceability and audit trail domain."""
+from observability_traceability.adapters import (
+    InMemoryAuditStore,
+    JsonlAuditStore,
+    RepoEvidenceAdapter,
+    SystemClock,
+)
+from observability_traceability.config import TraceabilityConfig, emit_audit_log
+from observability_traceability.domain import (
+    GENESIS_HASH,
+    AuditChainVerification,
+    AuditEntry,
+    IncompleteRequirementReport,
+    InvalidStateTransitionError,
+    RepositoryAuditSummary,
+    RequirementTrace,
+    TraceabilityConflictError,
+    TraceabilityError,
+    TraceabilityOutcome,
+    TraceabilityRequest,
+    TraceabilityState,
+    TraceabilityValidationError,
+    ValidationIssue,
+    assert_valid_transition,
+    is_safe_repo_relative_path,
+    is_valid_actor_role,
+)
+from observability_traceability.service import ObservabilityTraceabilityService
+
+__all__ = [
+    "GENESIS_HASH",
+    "AuditChainVerification",
+    "AuditEntry",
+    "InMemoryAuditStore",
+    "IncompleteRequirementReport",
+    "InvalidStateTransitionError",
+    "JsonlAuditStore",
+    "ObservabilityTraceabilityService",
+    "RepoEvidenceAdapter",
+    "RepositoryAuditSummary",
+    "RequirementTrace",
+    "SystemClock",
+    "TraceabilityConfig",
+    "TraceabilityConflictError",
+    "TraceabilityError",
+    "TraceabilityOutcome",
+    "TraceabilityRequest",
+    "TraceabilityState",
+    "TraceabilityValidationError",
+    "ValidationIssue",
+    "assert_valid_transition",
+    "emit_audit_log",
+    "is_safe_repo_relative_path",
+    "is_valid_actor_role",
+]
