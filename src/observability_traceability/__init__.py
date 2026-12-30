@@ -1,4 +1,4 @@
-"""Platform observability requirements traceability and audit trail domain."""
+"""Platform observability requirements traceability, audit trail, and input validation domain."""
 from observability_traceability.adapters import (
     InMemoryAuditStore,
     JsonlAuditStore,
@@ -7,7 +7,13 @@ from observability_traceability.adapters import (
 )
 from observability_traceability.config import TraceabilityConfig, emit_audit_log
 from observability_traceability.domain import (
+    ALLOWED_TRACEABILITY_REQUEST_FIELDS,
     GENESIS_HASH,
+    MAX_IDEMPOTENCY_KEY_LENGTH,
+    MAX_IDENTIFIER_LENGTH,
+    MAX_INDICATOR_LENGTH,
+    MAX_PATH_LENGTH,
+    REQUIRED_TRACEABILITY_REQUEST_FIELDS,
     AuditChainVerification,
     AuditEntry,
     IncompleteRequirementReport,
@@ -16,19 +22,33 @@ from observability_traceability.domain import (
     RequirementTrace,
     TraceabilityConflictError,
     TraceabilityError,
+    TraceabilityInputError,
+    TraceabilityInputIssue,
+    TraceabilityInputReport,
     TraceabilityOutcome,
     TraceabilityRequest,
     TraceabilityState,
     TraceabilityValidationError,
     ValidationIssue,
     assert_valid_transition,
+    has_control_characters,
     is_safe_repo_relative_path,
     is_valid_actor_role,
+    is_valid_idempotency_key,
+    is_valid_identifier,
+    parse_traceability_request,
+    validate_traceability_request_input,
 )
 from observability_traceability.service import ObservabilityTraceabilityService
 
 __all__ = [
+    "ALLOWED_TRACEABILITY_REQUEST_FIELDS",
     "GENESIS_HASH",
+    "MAX_IDEMPOTENCY_KEY_LENGTH",
+    "MAX_IDENTIFIER_LENGTH",
+    "MAX_INDICATOR_LENGTH",
+    "MAX_PATH_LENGTH",
+    "REQUIRED_TRACEABILITY_REQUEST_FIELDS",
     "AuditChainVerification",
     "AuditEntry",
     "InMemoryAuditStore",
@@ -43,6 +63,9 @@ __all__ = [
     "TraceabilityConfig",
     "TraceabilityConflictError",
     "TraceabilityError",
+    "TraceabilityInputError",
+    "TraceabilityInputIssue",
+    "TraceabilityInputReport",
     "TraceabilityOutcome",
     "TraceabilityRequest",
     "TraceabilityState",
@@ -50,6 +73,11 @@ __all__ = [
     "ValidationIssue",
     "assert_valid_transition",
     "emit_audit_log",
+    "has_control_characters",
     "is_safe_repo_relative_path",
     "is_valid_actor_role",
+    "is_valid_idempotency_key",
+    "is_valid_identifier",
+    "parse_traceability_request",
+    "validate_traceability_request_input",
 ]

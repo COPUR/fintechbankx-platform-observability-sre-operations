@@ -11,10 +11,36 @@ from datetime import datetime, timezone
 from typing import Any
 
 
-def _parse_bool(raw: str | None, *, default: bool) -> bool:
+from observability_traceability.domain import (
+    TraceabilityInputError,
+    TraceabilityInputIssue,
+    TraceabilityInputReport,
+)
+
+_TRUE_LITERALS = frozenset({"1", "true", "yes", "on"})
+_FALSE_LITERALS = frozenset({"0", "false", "no", "off"})
+
+
+def _parse_bool(raw: str | None, *, default: bool, field_name: str = "FBX_STRICT_ANONYMITY") -> bool:
     if raw is None:
         return default
-    return raw.strip().lower() in {"1", "true", "yes", "on"}
+    normalized = raw.strip().lower()
+    if normalized in _TRUE_LITERALS:
+        return True
+    if normalized in _FALSE_LITERALS:
+        return False
+    raise TraceabilityInputError(
+        TraceabilityInputReport(
+            valid=False,
+            issues=(
+                TraceabilityInputIssue(
+                    "INVALID_BOOLEAN_ENV",
+                    field_name,
+                    f"{field_name} must be a boolean literal (true/false/1/0/yes/no/on/off)",
+                ),
+            ),
+        )
+    )
 
 
 @dataclass(frozen=True)
@@ -40,7 +66,7 @@ class TraceabilityConfig:
             repo_root=pathlib.Path(raw_root).resolve(),
             choreography_ref=env.get("FBX_CHOREOGRAPHY_REF", "docs/README.md").strip(),
             audit_store_path=pathlib.Path(raw_store).resolve() if raw_store else None,
-            card_id=env.get("FBX_CARD_ID", "PLT-780").strip(),
+            card_id=env.get("FBX_CARD_ID", "PLT-797").strip(),
             use_case_id=env.get("FBX_USE_CASE_ID", "UC-BA-01").strip(),
             feature_set_id=env.get("FBX_FEATURE_SET_ID", "BA-FS-01").strip(),
             feature_id=env.get("FBX_FEATURE_ID", "BA-F01").strip(),

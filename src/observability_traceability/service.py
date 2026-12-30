@@ -1,8 +1,14 @@
 """Application service for FP1 (record evidence) and FP2 (report missing evidence)."""
 from __future__ import annotations
 
+from typing import Any
+
 from observability_traceability.domain import (
     GENESIS_HASH,
+    MAX_IDEMPOTENCY_KEY_LENGTH,
+    MAX_IDENTIFIER_LENGTH,
+    MAX_INDICATOR_LENGTH,
+    MAX_PATH_LENGTH,
     AuditChainVerification,
     AuditEntry,
     IncompleteRequirementReport,
@@ -15,8 +21,10 @@ from observability_traceability.domain import (
     TraceabilityValidationError,
     ValidationIssue,
     assert_valid_transition,
+    has_control_characters,
     is_safe_repo_relative_path,
     is_valid_actor_role,
+    parse_traceability_request,
 )
 from observability_traceability.ports import (
     AuditStorePort,
@@ -41,40 +49,114 @@ class ObservabilityTraceabilityService:
         self.clock = clock
         self.strict_anonymity = strict_anonymity
 
+    def _safe_str(
+        self,
+        field_name: str,
+        value: Any,
+        *,
+        max_length: int,
+        issues: list[ValidationIssue],
+    ) -> str:
+        if not isinstance(value, str):
+            issues.append(
+                ValidationIssue("INVALID_FIELD_TYPE", field_name, f"{field_name} must be a string")
+            )
+            return ""
+        if has_control_characters(value):
+            issues.append(
+                ValidationIssue(
+                    "CONTROL_CHARACTER_FORBIDDEN",
+                    field_name,
+                    f"{field_name} must not contain control characters",
+                )
+            )
+        if len(value) > max_length:
+            issues.append(
+                ValidationIssue(
+                    "FIELD_TOO_LONG",
+                    field_name,
+                    f"{field_name} exceeds maximum length of {max_length}",
+                )
+            )
+        return value
+
     def validate_request(self, request: TraceabilityRequest) -> IncompleteRequirementReport:
         """FP2: Validate request against repository evidence with zero state writes (0 W)."""
         issues: list[ValidationIssue] = []
 
-        if not request.card_id.strip():
+        card_id = self._safe_str(
+            "card_id", request.card_id, max_length=MAX_IDENTIFIER_LENGTH, issues=issues
+        )
+        use_case_id = self._safe_str(
+            "use_case_id", request.use_case_id, max_length=MAX_IDENTIFIER_LENGTH, issues=issues
+        )
+        feature_set_id = self._safe_str(
+            "feature_set_id",
+            request.feature_set_id,
+            max_length=MAX_IDENTIFIER_LENGTH,
+            issues=issues,
+        )
+        feature_id = self._safe_str(
+            "feature_id", request.feature_id, max_length=MAX_IDENTIFIER_LENGTH, issues=issues
+        )
+        requirement_id = self._safe_str(
+            "requirement_id",
+            request.requirement_id,
+            max_length=MAX_IDENTIFIER_LENGTH,
+            issues=issues,
+        )
+        idempotency_key = self._safe_str(
+            "idempotency_key",
+            request.idempotency_key,
+            max_length=MAX_IDEMPOTENCY_KEY_LENGTH,
+            issues=issues,
+        )
+        actor_role = self._safe_str(
+            "actor_role", request.actor_role, max_length=MAX_IDENTIFIER_LENGTH, issues=issues
+        )
+        choreography_raw = self._safe_str(
+            "choreography_ref",
+            request.choreography_ref,
+            max_length=MAX_PATH_LENGTH,
+            issues=issues,
+        )
+        source_raw = self._safe_str(
+            "source", request.source, max_length=MAX_PATH_LENGTH, issues=issues
+        )
+        indicator_raw = self._safe_str(
+            "indicator", request.indicator, max_length=MAX_INDICATOR_LENGTH, issues=issues
+        )
+
+        if isinstance(request.card_id, str) and not card_id.strip():
             issues.append(ValidationIssue("MISSING_CARD_ID", "card_id", "card_id is required"))
-        if not request.use_case_id.strip():
+        if isinstance(request.use_case_id, str) and not use_case_id.strip():
             issues.append(
                 ValidationIssue("MISSING_USE_CASE_ID", "use_case_id", "use_case_id is required")
             )
-        if not request.feature_set_id.strip():
+        if isinstance(request.feature_set_id, str) and not feature_set_id.strip():
             issues.append(
                 ValidationIssue(
                     "MISSING_FEATURE_SET_ID", "feature_set_id", "feature_set_id is required"
                 )
             )
-        if not request.feature_id.strip():
+        if isinstance(request.feature_id, str) and not feature_id.strip():
             issues.append(
                 ValidationIssue("MISSING_FEATURE_ID", "feature_id", "feature_id is required")
             )
-        if not request.requirement_id.strip():
+        if isinstance(request.requirement_id, str) and not requirement_id.strip():
             issues.append(
                 ValidationIssue(
                     "MISSING_REQUIREMENT_ID", "requirement_id", "requirement_id is required"
                 )
             )
-        if not request.idempotency_key.strip():
+        if isinstance(request.idempotency_key, str) and not idempotency_key.strip():
             issues.append(
                 ValidationIssue(
                     "MISSING_IDEMPOTENCY_KEY", "idempotency_key", "idempotency_key is required"
                 )
             )
 
-        if self.strict_anonymity and not is_valid_actor_role(request.actor_role):
+        if self.strict_anonymity and isinstance(request.actor_role, str) and not is_valid_actor_role(actor_role):
             issues.append(
                 ValidationIssue(
                     "ANONYMITY_VIOLATION",
@@ -83,8 +165,8 @@ class ObservabilityTraceabilityService:
                 )
             )
 
-        choreography = request.choreography_ref.strip()
-        if not choreography:
+        choreography = choreography_raw.strip()
+        if isinstance(request.choreography_ref, str) and not choreography:
             issues.append(
                 ValidationIssue(
                     "MISSING_CHOREOGRAPHY_REF",
@@ -92,7 +174,7 @@ class ObservabilityTraceabilityService:
                     "choreography_ref is required",
                 )
             )
-        elif not is_safe_repo_relative_path(choreography):
+        elif choreography and not is_safe_repo_relative_path(choreography):
             issues.append(
                 ValidationIssue(
                     "INVALID_PATH",
@@ -100,7 +182,7 @@ class ObservabilityTraceabilityService:
                     f"choreography_ref '{choreography}' must be a safe repo-relative path",
                 )
             )
-        elif not self.evidence_repo.artifact_exists(choreography):
+        elif choreography and not self.evidence_repo.artifact_exists(choreography):
             issues.append(
                 ValidationIssue(
                     "CHOREOGRAPHY_REF_NOT_FOUND",
@@ -109,13 +191,13 @@ class ObservabilityTraceabilityService:
                 )
             )
 
-        source = request.source.strip()
+        source = source_raw.strip()
         source_valid = False
-        if not source:
+        if isinstance(request.source, str) and not source:
             issues.append(
                 ValidationIssue("MISSING_SOURCE", "source", "observability source is required")
             )
-        elif not is_safe_repo_relative_path(source):
+        elif source and not is_safe_repo_relative_path(source):
             issues.append(
                 ValidationIssue(
                     "INVALID_PATH",
@@ -123,7 +205,7 @@ class ObservabilityTraceabilityService:
                     f"source '{source}' must be a safe repo-relative path",
                 )
             )
-        elif not self.evidence_repo.artifact_exists(source):
+        elif source and not self.evidence_repo.artifact_exists(source):
             issues.append(
                 ValidationIssue(
                     "SOURCE_NOT_FOUND",
@@ -131,17 +213,17 @@ class ObservabilityTraceabilityService:
                     f"source artifact '{source}' does not exist in repository",
                 )
             )
-        else:
+        elif source:
             source_valid = True
 
-        indicator = request.indicator.strip()
-        if not indicator:
+        indicator = indicator_raw.strip()
+        if isinstance(request.indicator, str) and not indicator:
             issues.append(
                 ValidationIssue(
                     "MISSING_INDICATOR", "indicator", "observability indicator is required"
                 )
             )
-        elif source_valid and not self.evidence_repo.indicator_exists(source, indicator):
+        elif indicator and source_valid and not self.evidence_repo.indicator_exists(source, indicator):
             issues.append(
                 ValidationIssue(
                     "INDICATOR_NOT_FOUND_IN_SOURCE",
@@ -151,31 +233,49 @@ class ObservabilityTraceabilityService:
             )
 
         if request.runbook_ref is not None:
-            runbook = request.runbook_ref.strip()
-            if not is_safe_repo_relative_path(runbook):
-                issues.append(
-                    ValidationIssue(
-                        "INVALID_PATH",
-                        "runbook_ref",
-                        f"runbook_ref '{runbook}' must be a safe repo-relative path",
+            runbook_raw = self._safe_str(
+                "runbook_ref", request.runbook_ref, max_length=MAX_PATH_LENGTH, issues=issues
+            )
+            if isinstance(request.runbook_ref, str):
+                runbook = runbook_raw.strip()
+                if not is_safe_repo_relative_path(runbook):
+                    issues.append(
+                        ValidationIssue(
+                            "INVALID_PATH",
+                            "runbook_ref",
+                            f"runbook_ref '{runbook}' must be a safe repo-relative path",
+                        )
                     )
-                )
-            elif not self.evidence_repo.artifact_exists(runbook):
-                issues.append(
-                    ValidationIssue(
-                        "RUNBOOK_NOT_FOUND",
-                        "runbook_ref",
-                        f"runbook '{runbook}' does not exist in repository",
+                elif not self.evidence_repo.artifact_exists(runbook):
+                    issues.append(
+                        ValidationIssue(
+                            "RUNBOOK_NOT_FOUND",
+                            "runbook_ref",
+                            f"runbook '{runbook}' does not exist in repository",
+                        )
                     )
-                )
 
         return IncompleteRequirementReport(
-            card_id=request.card_id,
-            requirement_id=request.requirement_id,
-            source=request.source,
-            indicator=request.indicator,
+            card_id=card_id,
+            requirement_id=requirement_id,
+            source=source_raw,
+            indicator=indicator_raw,
             issues=tuple(issues),
         )
+
+    def validate_raw_request_payload(self, payload: Any) -> IncompleteRequirementReport:
+        """FP2: Strictly parse raw input and verify repository evidence with zero state writes."""
+        request = parse_traceability_request(
+            payload, strict_anonymity=self.strict_anonymity
+        )
+        return self.validate_request(request)
+
+    def process_raw_request_payload(self, payload: Any) -> TraceabilityOutcome:
+        """FP1: Strictly parse raw input fail-closed before idempotent atomic recording."""
+        request = parse_traceability_request(
+            payload, strict_anonymity=self.strict_anonymity
+        )
+        return self.process_request(request)
 
     def process_request(self, request: TraceabilityRequest) -> TraceabilityOutcome:
         """FP1: Validate and atomically record an observability requirement trace + audit entry."""
