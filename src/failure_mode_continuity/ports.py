@@ -1,0 +1,60 @@
+"""Hexagonal architecture ports for failure-mode continuity review."""
+from __future__ import annotations
+
+from typing import Protocol
+
+from failure_mode_continuity.domain import (
+    ContinuityAuditEntry,
+    FailureModeReviewRecord,
+    IdempotentReviewOutcome,
+)
+
+
+class ContinuityEvidencePort(Protocol):
+    """Outbound port for verifying detection and recovery evidence artifacts."""
+
+    def artifact_exists(self, rel_path: str) -> bool:
+        """Return True if a repo-relative architecture artifact exists."""
+
+    def signal_exists(self, detection_ref: str, signal: str) -> bool:
+        """Return True if the detection signal is defined in detection_ref."""
+
+    def discover_failure_modes(self) -> list[dict[str, str]]:
+        """Discover alert-backed failure modes and their recovery runbooks."""
+
+
+class IdempotentAuditStorePort(Protocol):
+    """Outbound port for atomic, idempotent persistence of continuity reviews."""
+
+    def get_by_idempotency_key(
+        self, idempotency_key: str
+    ) -> tuple[str, IdempotentReviewOutcome] | None:
+        """Return (payload_digest, outcome) for a committed idempotency key, or None."""
+
+    def head_hash(self) -> str:
+        """Return the current head hash of the audit chain (or GENESIS_HASH)."""
+
+    def next_sequence(self) -> int:
+        """Return the next monotonic 1-indexed sequence number."""
+
+    def commit_atomic(
+        self,
+        idempotency_key: str,
+        payload_digest: str,
+        record: FailureModeReviewRecord,
+        entry: ContinuityAuditEntry,
+    ) -> None:
+        """Persist review record, audit entry, and idempotency key atomically."""
+
+    def list_records(self) -> list[FailureModeReviewRecord]:
+        """Return all committed review records in commit order."""
+
+    def list_audit_entries(self) -> list[ContinuityAuditEntry]:
+        """Return all committed audit entries in sequence order."""
+
+
+class ClockPort(Protocol):
+    """Outbound port providing UTC ISO-8601 timestamps."""
+
+    def now_utc_iso(self) -> str:
+        """Return current UTC timestamp in ISO-8601 format."""

@@ -1,0 +1,223 @@
+"""Concrete adapters for continuity evidence, atomic idempotent store, and UTC clock."""
+from __future__ import annotations
+
+import json
+import os
+import pathlib
+import re
+import tempfile
+from datetime import datetime, timezone
+
+from failure_mode_continuity.domain import (
+    GENESIS_HASH,
+    ContinuityAuditEntry,
+    FailureModeReviewRecord,
+    IdempotentReviewOutcome,
+    is_safe_repo_relative_path,
+)
+
+_ALERT_RE = re.compile(r'^\s*-\s+alert:\s*"?([^"\n#]+?)"?\s*$')
+_SLO_NAME_RE = re.compile(r'^\s*-\s+name:\s*"?([^"\n#]+?)"?\s*$')
+_RUNBOOK_URL_RE = re.compile(r"docs/runbooks/([A-Za-z0-9_.-]+\.md)")
+
+
+class SystemClock:
+    """UTC ISO-8601 clock adapter."""
+
+    def now_utc_iso(self) -> str:
+        return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+class RepoContinuityEvidenceAdapter:
+    """Repository-confined adapter verifying detection rules, SLOs, runbooks, and drills."""
+
+    def __init__(self, repo_root: pathlib.Path) -> None:
+        self._root = repo_root.resolve()
+
+    def _resolve_confined(self, rel_path: str) -> pathlib.Path | None:
+        if not is_safe_repo_relative_path(rel_path):
+            return None
+        candidate = (self._root / rel_path).resolve()
+        try:
+            candidate.relative_to(self._root)
+        except ValueError:
+            return None
+        return candidate
+
+    def artifact_exists(self, rel_path: str) -> bool:
+        resolved = self._resolve_confined(rel_path)
+        return resolved is not None and resolved.is_file()
+
+    def signal_exists(self, detection_ref: str, signal: str) -> bool:
+        if not signal or not signal.strip():
+            return False
+        resolved = self._resolve_confined(detection_ref)
+        if resolved is None or not resolved.is_file():
+            return False
+        text = resolved.read_text(encoding="utf-8")
+        if detection_ref.startswith("slo/") and detection_ref.endswith((".yaml", ".yml")):
+            return any(
+                m.group(1).strip() == signal
+                for line in text.splitlines()
+                if (m := _SLO_NAME_RE.match(line)) is not None
+            )
+        if detection_ref.endswith((".rules.yml", ".yaml", ".yml")):
+            return any(
+                m.group(1).strip() == signal
+                for line in text.splitlines()
+                if (m := _ALERT_RE.match(line)) is not None
+            )
+        return signal in text
+
+    def discover_failure_modes(self) -> list[dict[str, str]]:
+        """Discover alert-backed failure modes across Prometheus and Loki rules."""
+        discovered: list[dict[str, str]] = []
+        rules_dir = self._root / "prometheus" / "rules"
+        if rules_dir.is_dir():
+            for path in sorted(rules_dir.glob("*.rules.yml")):
+                discovered.extend(self._extract_alerts(path, prefix="FM-PROM"))
+        loki_dir = self._root / "deploy" / "kustomize" / "base" / "loki-rules"
+        if loki_dir.is_dir():
+            for path in sorted(loki_dir.glob("*.yaml")):
+                if path.name == "kustomization.yaml":
+                    continue
+                discovered.extend(self._extract_alerts(path, prefix="FM-LOKI"))
+        return discovered
+
+    def _extract_alerts(self, path: pathlib.Path, *, prefix: str) -> list[dict[str, str]]:
+        rel = path.relative_to(self._root).as_posix()
+        lines = path.read_text(encoding="utf-8").splitlines()
+        items: list[dict[str, str]] = []
+        seen: set[str] = set()
+        for idx, line in enumerate(lines):
+            m = _ALERT_RE.match(line)
+            if not m:
+                continue
+            alert_name = m.group(1).strip()
+            if alert_name in seen:
+                continue
+            seen.add(alert_name)
+            end = idx + 1
+            while end < len(lines) and not _ALERT_RE.match(lines[end]):
+                end += 1
+            block = "\n".join(lines[idx:end])
+            rb = _RUNBOOK_URL_RE.search(block)
+            recovery_ref = f"docs/runbooks/{rb.group(1)}" if rb else ""
+            items.append(
+                {
+                    "failure_mode_id": f"{prefix}-{path.stem}-{alert_name}",
+                    "detection_ref": rel,
+                    "detection_signal": alert_name,
+                    "recovery_ref": recovery_ref,
+                }
+            )
+        return items
+
+
+class InMemoryIdempotentAuditStore:
+    """In-memory atomic idempotent audit store."""
+
+    def __init__(self) -> None:
+        self._records: list[FailureModeReviewRecord] = []
+        self._entries: list[ContinuityAuditEntry] = []
+        self._idempotency: dict[str, tuple[str, IdempotentReviewOutcome]] = {}
+
+    def get_by_idempotency_key(
+        self, idempotency_key: str
+    ) -> tuple[str, IdempotentReviewOutcome] | None:
+        return self._idempotency.get(idempotency_key)
+
+    def head_hash(self) -> str:
+        return self._entries[-1].entry_hash if self._entries else GENESIS_HASH
+
+    def next_sequence(self) -> int:
+        return len(self._entries) + 1
+
+    def commit_atomic(
+        self,
+        idempotency_key: str,
+        payload_digest: str,
+        record: FailureModeReviewRecord,
+        entry: ContinuityAuditEntry,
+    ) -> None:
+        if entry.sequence != self.next_sequence() or entry.previous_hash != self.head_hash():
+            raise RuntimeError("Audit chain concurrency or sequence invariant violated")
+        outcome = IdempotentReviewOutcome(record=record, audit_entry=entry, replayed=False)
+        self._records.append(record)
+        self._entries.append(entry)
+        self._idempotency[idempotency_key] = (payload_digest, outcome)
+
+    def list_records(self) -> list[FailureModeReviewRecord]:
+        return list(self._records)
+
+    def list_audit_entries(self) -> list[ContinuityAuditEntry]:
+        return list(self._entries)
+
+
+class JsonlIdempotentAuditStore(InMemoryIdempotentAuditStore):
+    """Atomic JSONL-backed idempotent audit store surviving process restarts."""
+
+    def __init__(self, file_path: pathlib.Path) -> None:
+        super().__init__()
+        self._file_path = file_path
+        if self._file_path.is_file():
+            self._reload()
+
+    def _reload(self) -> None:
+        self._records.clear()
+        self._entries.clear()
+        self._idempotency.clear()
+        for raw in self._file_path.read_text(encoding="utf-8").splitlines():
+            line = raw.strip()
+            if not line:
+                continue
+            item = json.loads(line)
+            record = FailureModeReviewRecord.from_dict(item["record"])
+            entry = ContinuityAuditEntry.from_dict(item["entry"])
+            outcome = IdempotentReviewOutcome(record=record, audit_entry=entry, replayed=False)
+            self._records.append(record)
+            self._entries.append(entry)
+            self._idempotency[entry.idempotency_key] = (item["payload_digest"], outcome)
+
+    def commit_atomic(
+        self,
+        idempotency_key: str,
+        payload_digest: str,
+        record: FailureModeReviewRecord,
+        entry: ContinuityAuditEntry,
+    ) -> None:
+        if entry.sequence != self.next_sequence() or entry.previous_hash != self.head_hash():
+            raise RuntimeError("Audit chain concurrency or sequence invariant violated")
+
+        self._file_path.parent.mkdir(parents=True, exist_ok=True)
+        existing_lines: list[str] = []
+        if self._file_path.is_file():
+            existing_lines = [
+                ln for ln in self._file_path.read_text(encoding="utf-8").splitlines() if ln.strip()
+            ]
+        new_line = json.dumps(
+            {
+                "payload_digest": payload_digest,
+                "record": record.to_dict(),
+                "entry": entry.to_dict(),
+            },
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        content = "\n".join(existing_lines + [new_line]) + "\n"
+
+        fd, tmp_name = tempfile.mkstemp(
+            dir=str(self._file_path.parent), prefix=".continuity-", suffix=".tmp"
+        )
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                handle.write(content)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(tmp_name, self._file_path)
+        except Exception:
+            if os.path.exists(tmp_name):
+                os.unlink(tmp_name)
+            raise
+
+        super().commit_atomic(idempotency_key, payload_digest, record, entry)
