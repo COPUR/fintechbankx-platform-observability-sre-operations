@@ -1,12 +1,18 @@
 """Application service for idempotent failure-mode continuity reviews (FP1 & FP2)."""
 from __future__ import annotations
 
+from typing import Any
+
 from failure_mode_continuity.domain import (
-    GENESIS_HASH,
+    AUDIT_EXPORT_SCHEMA_VERSION,
     ArchitectureGapError,
     ArchitectureGapIssue,
     ArchitectureGapReport,
     AuditChainVerification,
+    AuditTrailExport,
+    AuditTrailIntegrityError,
+    AuditTrailQuery,
+    AuditTrailSnapshot,
     ContinuityAuditEntry,
     ContinuityAuditSummary,
     FailureModeReviewRecord,
@@ -17,6 +23,8 @@ from failure_mode_continuity.domain import (
     assert_valid_transition,
     is_safe_repo_relative_path,
     is_valid_actor_role,
+    verify_audit_entries,
+    verify_audit_trail_export,
 )
 from failure_mode_continuity.ports import (
     ClockPort,
@@ -266,29 +274,133 @@ class FailureModeContinuityService:
 
     def verify_audit_chain(self) -> AuditChainVerification:
         """Verify monotonic sequence, previous_hash linkage, and SHA-256 entry hashes."""
+        return verify_audit_entries(
+            self.audit_store.list_audit_entries(),
+            strict_anonymity=False,
+        )
+
+    def verify_audit_trail(self) -> AuditChainVerification:
+        """Verify hash chain, record-to-audit consistency, and strict anonymity invariants."""
         entries = self.audit_store.list_audit_entries()
-        errors: list[str] = []
-        expected_prev = GENESIS_HASH
-        for expected_seq, entry in enumerate(entries, start=1):
-            if entry.sequence != expected_seq:
-                errors.append(f"sequence gap at index {expected_seq}: found {entry.sequence}")
-            if entry.previous_hash != expected_prev:
-                errors.append(
-                    f"broken previous_hash at sequence {entry.sequence}: "
-                    f"expected {expected_prev}, found {entry.previous_hash}"
-                )
-            recomputed = entry.expected_hash()
-            if entry.entry_hash != recomputed:
-                errors.append(
-                    f"tampered entry_hash at sequence {entry.sequence}: "
-                    f"expected {recomputed}, found {entry.entry_hash}"
-                )
-            expected_prev = entry.entry_hash
+        records = self.audit_store.list_records()
+        chain_result = verify_audit_entries(
+            entries,
+            strict_anonymity=self.strict_anonymity,
+        )
+        errors = list(chain_result.errors)
+
+        if len(records) != len(entries):
+            errors.append(
+                f"record count ({len(records)}) does not match audit entry count ({len(entries)})"
+            )
+        else:
+            for idx, (record, entry) in enumerate(zip(records, entries), start=1):
+                if (
+                    record.card_id != entry.card_id
+                    or record.failure_mode_id != entry.failure_mode_id
+                    or record.choreography_ref != entry.choreography_ref
+                    or record.detection_ref != entry.detection_ref
+                    or record.detection_signal != entry.detection_signal
+                    or record.recovery_ref != entry.recovery_ref
+                    or record.recorded_at_utc != entry.timestamp_utc
+                ):
+                    errors.append(
+                        f"record mismatch at sequence {idx} for failure mode '{entry.failure_mode_id}'"
+                    )
+
         return AuditChainVerification(
             valid=len(errors) == 0,
             entry_count=len(entries),
-            head_hash=expected_prev,
+            head_hash=chain_result.head_hash,
             errors=tuple(errors),
+        )
+
+    def require_valid_audit_trail(self) -> AuditChainVerification:
+        """Verify the full audit trail and raise AuditTrailIntegrityError fail-closed on defects."""
+        verification = self.verify_audit_trail()
+        if not verification.valid:
+            raise AuditTrailIntegrityError(verification)
+        return verification
+
+    def require_valid_audit_trail_export(
+        self, payload: dict[str, Any]
+    ) -> AuditChainVerification:
+        """Verify an exported audit trail payload and fail closed on any tampering."""
+        verification = verify_audit_trail_export(
+            payload, strict_anonymity=self.strict_anonymity
+        )
+        if not verification.valid:
+            raise AuditTrailIntegrityError(verification)
+        return verification
+
+    def query_audit_trail(self, query: AuditTrailQuery) -> AuditTrailSnapshot:
+        """Query committed audit entries with fail-closed filter validation and snapshot digest."""
+        query.validate(strict_anonymity=self.strict_anonymity)
+        all_entries = self.audit_store.list_audit_entries()
+        verification = self.verify_audit_trail()
+
+        filtered: list[ContinuityAuditEntry] = []
+        for entry in all_entries:
+            if query.card_id is not None and entry.card_id != query.card_id:
+                continue
+            if (
+                query.failure_mode_id is not None
+                and entry.failure_mode_id != query.failure_mode_id
+            ):
+                continue
+            if query.actor_role is not None and entry.actor_role != query.actor_role:
+                continue
+            if query.from_sequence is not None and entry.sequence < query.from_sequence:
+                continue
+            if query.to_sequence is not None and entry.sequence > query.to_sequence:
+                continue
+            filtered.append(entry)
+            if query.limit is not None and len(filtered) >= query.limit:
+                break
+
+        result_entries = tuple(filtered)
+        snapshot_digest = AuditTrailSnapshot.compute_digest(
+            entries=result_entries,
+            total_entries=len(all_entries),
+            head_hash=verification.head_hash,
+            chain_valid=verification.valid,
+        )
+        return AuditTrailSnapshot(
+            entries=result_entries,
+            total_entries=len(all_entries),
+            head_hash=verification.head_hash,
+            chain_valid=verification.valid,
+            snapshot_digest=snapshot_digest,
+        )
+
+    def export_audit_trail(
+        self,
+        *,
+        card_id: str,
+        choreography_ref: str,
+    ) -> AuditTrailExport:
+        """Build a tamper-evident AuditTrailExport after verifying chain integrity."""
+        verification = self.require_valid_audit_trail()
+        entries = tuple(self.audit_store.list_audit_entries())
+        exported_at_utc = self.clock.now_utc_iso()
+        export_digest = AuditTrailExport.compute_digest(
+            schema_version=AUDIT_EXPORT_SCHEMA_VERSION,
+            exported_at_utc=exported_at_utc,
+            card_id=card_id,
+            choreography_ref=choreography_ref,
+            entry_count=len(entries),
+            head_hash=verification.head_hash,
+            entries=entries,
+        )
+        return AuditTrailExport(
+            schema_version=AUDIT_EXPORT_SCHEMA_VERSION,
+            exported_at_utc=exported_at_utc,
+            card_id=card_id,
+            choreography_ref=choreography_ref,
+            entry_count=len(entries),
+            head_hash=verification.head_hash,
+            entries=entries,
+            export_digest=export_digest,
         )
 
     def audit_repository(

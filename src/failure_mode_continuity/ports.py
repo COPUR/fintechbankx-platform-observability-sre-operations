@@ -1,9 +1,11 @@
 """Hexagonal architecture ports for failure-mode continuity review."""
 from __future__ import annotations
 
+import pathlib
 from typing import Protocol
 
 from failure_mode_continuity.domain import (
+    AuditTrailExport,
     ContinuityAuditEntry,
     FailureModeReviewRecord,
     IdempotentReviewOutcome,
@@ -58,3 +60,13 @@ class ClockPort(Protocol):
 
     def now_utc_iso(self) -> str:
         """Return current UTC timestamp in ISO-8601 format."""
+
+
+class AuditTrailExporterPort(Protocol):
+    """Outbound port for atomic export and loading of tamper-evident audit trails."""
+
+    def write_export(self, file_path: pathlib.Path, export: AuditTrailExport) -> None:
+        """Persist an AuditTrailExport atomically to file_path."""
+
+    def read_export(self, file_path: pathlib.Path) -> AuditTrailExport:
+        """Load an AuditTrailExport from file_path."""
