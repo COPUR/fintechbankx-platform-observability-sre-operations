@@ -394,7 +394,8 @@ class TestPlt798ServiceSloOwnershipConcurrency(unittest.TestCase):
 
         # Synthetic repo with missing owner & missing runbook -> reported as architecture gap
         with tempfile.TemporaryDirectory() as tmpdir:
-            repo = pathlib.Path(tmpdir)
+            base = pathlib.Path(tmpdir)
+            repo = base / "repo"
             (repo / "docs" / "runbooks").mkdir(parents=True)
             (repo / "slo").mkdir(parents=True)
             (repo / "docs" / "README.md").write_text("# Docs\n", encoding="utf-8")
@@ -406,7 +407,7 @@ class TestPlt798ServiceSloOwnershipConcurrency(unittest.TestCase):
                 "    objective: 99.9\n",
                 encoding="utf-8",
             )
-            outside = pathlib.Path(tmpdir) / "outside.md"
+            outside = base / "outside.md"
             outside.write_text("outside\n", encoding="utf-8")
             (repo / "docs" / "escape.md").symlink_to(outside)
 
