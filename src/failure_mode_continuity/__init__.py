@@ -1,0 +1,55 @@
+"""Platform failure mode and business continuity review domain (idempotency)."""
+from failure_mode_continuity.adapters import (
+    InMemoryIdempotentAuditStore,
+    JsonlIdempotentAuditStore,
+    RepoContinuityEvidenceAdapter,
+    SystemClock,
+)
+from failure_mode_continuity.config import ContinuityConfig, emit_continuity_log
+from failure_mode_continuity.domain import (
+    GENESIS_HASH,
+    ArchitectureGapError,
+    ArchitectureGapIssue,
+    ArchitectureGapReport,
+    AuditChainVerification,
+    ContinuityAuditEntry,
+    ContinuityAuditSummary,
+    ContinuityReviewError,
+    FailureModeReviewRecord,
+    FailureModeReviewRequest,
+    IdempotencyConflictError,
+    IdempotentReviewOutcome,
+    InvalidReviewTransitionError,
+    ReviewState,
+    assert_valid_transition,
+    is_safe_repo_relative_path,
+    is_valid_actor_role,
+)
+from failure_mode_continuity.service import FailureModeContinuityService
+
+__all__ = [
+    "GENESIS_HASH",
+    "ArchitectureGapError",
+    "ArchitectureGapIssue",
+    "ArchitectureGapReport",
+    "AuditChainVerification",
+    "ContinuityAuditEntry",
+    "ContinuityAuditSummary",
+    "ContinuityConfig",
+    "ContinuityReviewError",
+    "FailureModeContinuityService",
+    "FailureModeReviewRecord",
+    "FailureModeReviewRequest",
+    "IdempotencyConflictError",
+    "IdempotentReviewOutcome",
+    "InMemoryIdempotentAuditStore",
+    "InvalidReviewTransitionError",
+    "JsonlIdempotentAuditStore",
+    "RepoContinuityEvidenceAdapter",
+    "ReviewState",
+    "SystemClock",
+    "assert_valid_transition",
+    "emit_continuity_log",
+    "is_safe_repo_relative_path",
+    "is_valid_actor_role",
+]
