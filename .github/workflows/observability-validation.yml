@@ -15,7 +15,7 @@ concurrency:
 jobs:
   rules-and-dashboards:
     name: obs/rules
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ github.event.repository.private && fromJSON('["self-hosted","linux","copur-free"]') || 'ubuntu-latest' }}
     timeout-minutes: 15
     steps:
       - name: Checkout
@@ -42,7 +42,7 @@ jobs:
 
   manifests-and-charts:
     name: obs/manifests
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ github.event.repository.private && fromJSON('["self-hosted","linux","copur-free"]') || 'ubuntu-latest' }}
     timeout-minutes: 20
     steps:
       - name: Checkout
