@@ -1,4 +1,4 @@
-"""Executable Gherkin step definitions for PLT-780 observability traceability."""
+"""Executable Gherkin step definitions for PLT-780 / PLT-797 observability traceability."""
 from __future__ import annotations
 
 import pathlib
@@ -184,6 +184,84 @@ def step_then_fails_closed_zero_corruption(ctx: ScenarioContext) -> None:
         raise AssertionError(f"Audit chain corrupted after rejected request: {verification}")
 
 
+def step_then_schema_valid_raw_payload_validates(ctx: ScenarioContext, card_id: str) -> None:
+    """Validate a schema-valid raw traceability payload with zero state writes."""
+    before_traces = len(ctx.store.list_traces())
+    before_entries = len(ctx.store.list_audit_entries())
+    raw_payload = {
+        "card_id": card_id,
+        "use_case_id": "UC-BA-01",
+        "feature_set_id": "BA-FS-01",
+        "feature_id": "BA-F01",
+        "requirement_id": "REQ-OBS-AVAIL-002",
+        "choreography_ref": ctx.choreography_ref,
+        "source": "slo/svc-acc-accounts-ledger.yaml",
+        "indicator": "requests-availability",
+        "runbook_ref": "docs/runbooks/SLOAvailabilityBudgetBurn.md",
+        "actor_role": "owner",
+        "idempotency_key": "step-raw-req-001",
+    }
+    report = ctx.service.validate_raw_request_payload(raw_payload)
+    if not report.complete:
+        raise AssertionError(f"Expected complete raw validation report, got {report.issues}")
+    if len(ctx.store.list_traces()) != before_traces:
+        raise AssertionError("Raw traceability validation must perform zero trace writes")
+    if len(ctx.store.list_audit_entries()) != before_entries:
+        raise AssertionError("Raw traceability validation must perform zero audit writes")
+
+
+def step_then_malformed_raw_payloads_rejected(ctx: ScenarioContext) -> None:
+    """Verify malformed raw payloads fail closed with zero state corruption."""
+    from observability_traceability.domain import TraceabilityInputError
+
+    before_traces = len(ctx.store.list_traces())
+    before_entries = len(ctx.store.list_audit_entries())
+    before_head = ctx.store.head_hash()
+
+    malformed_samples = [
+        {
+            "card_id": "PLT-797",
+            "use_case_id": "UC-BA-01",
+            "feature_set_id": "BA-FS-01",
+            "feature_id": "BA-F01",
+            "requirement_id": "REQ-BAD-RAW-1",
+            "choreography_ref": "docs/README.md",
+            "source": "slo/svc-acc-accounts-ledger.yaml",
+            "indicator": "requests-availability",
+            "runbook_ref": None,
+            "actor_role": "owner",
+            "idempotency_key": "step-raw-bad-1",
+            "unexpected_key": "inject",
+        },
+        {
+            "card_id": "PLT-797\nINJECT",
+            "use_case_id": "UC-BA-01",
+            "feature_set_id": "BA-FS-01",
+            "feature_id": "BA-F01",
+            "requirement_id": "REQ-BAD-RAW-2",
+            "choreography_ref": "docs/README.md",
+            "source": "slo/svc-acc-accounts-ledger.yaml",
+            "indicator": "requests-availability",
+            "runbook_ref": None,
+            "actor_role": "owner",
+            "idempotency_key": "step-raw-bad-2",
+        },
+    ]
+    for sample in malformed_samples:
+        try:
+            ctx.service.process_raw_request_payload(sample)
+        except TraceabilityInputError:
+            continue
+        raise AssertionError(f"Expected TraceabilityInputError for malformed payload: {sample}")
+
+    if len(ctx.store.list_traces()) != before_traces:
+        raise AssertionError("Malformed raw payload mutated trace store")
+    if len(ctx.store.list_audit_entries()) != before_entries:
+        raise AssertionError("Malformed raw payload mutated audit entries")
+    if ctx.store.head_hash() != before_head:
+        raise AssertionError("Malformed raw payload changed audit head hash")
+
+
 STEP_PATTERNS: list[tuple[re.Pattern[str], Any]] = [
     (
         re.compile(r'^the PLT-BA service domain follows choreography reference "([^"]+)"$'),
@@ -198,6 +276,12 @@ STEP_PATTERNS: list[tuple[re.Pattern[str], Any]] = [
         step_then_atomic_auditable_outcome,
     ),
     (
+        re.compile(
+            r'^a schema-valid raw traceability payload for "([^"]+)" parses and validates cleanly with zero state writes$'
+        ),
+        step_then_schema_valid_raw_payload_validates,
+    ),
+    (
         re.compile(r'^a malformed or out-of-policy request for "([^"]+)"$'),
         step_given_malformed_request,
     ),
@@ -208,6 +292,12 @@ STEP_PATTERNS: list[tuple[re.Pattern[str], Any]] = [
     (
         re.compile(r"^it fails closed with an explicit error and zero state corruption$"),
         step_then_fails_closed_zero_corruption,
+    ),
+    (
+        re.compile(
+            r"^malformed raw traceability payloads are rejected fail-closed with zero state corruption$"
+        ),
+        step_then_malformed_raw_payloads_rejected,
     ),
 ]
 
