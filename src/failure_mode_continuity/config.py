@@ -24,6 +24,7 @@ class ContinuityConfig:
     repo_root: pathlib.Path
     choreography_ref: str
     audit_store_path: pathlib.Path | None
+    audit_export_path: pathlib.Path | None
     card_id: str
     use_case_id: str
     feature_set_id: str
@@ -37,12 +38,14 @@ class ContinuityConfig:
         env = os.environ if environ is None else environ
         raw_root = env.get("FBX_REPO_ROOT", ".")
         raw_store = env.get("FBX_AUDIT_STORE_PATH", "").strip()
+        raw_export = env.get("FBX_AUDIT_EXPORT_PATH", "").strip()
         raw_rto = env.get("FBX_DEFAULT_RTO_SECONDS", "900").strip()
         return cls(
             repo_root=pathlib.Path(raw_root).resolve(),
             choreography_ref=env.get("FBX_CHOREOGRAPHY_REF", "docs/README.md").strip(),
             audit_store_path=pathlib.Path(raw_store).resolve() if raw_store else None,
-            card_id=env.get("FBX_CARD_ID", "PLT-769").strip(),
+            audit_export_path=pathlib.Path(raw_export).resolve() if raw_export else None,
+            card_id=env.get("FBX_CARD_ID", "PLT-776").strip(),
             use_case_id=env.get("FBX_USE_CASE_ID", "UC-BA-01").strip(),
             feature_set_id=env.get("FBX_FEATURE_SET_ID", "BA-FS-01").strip(),
             feature_id=env.get("FBX_FEATURE_ID", "BA-F01").strip(),

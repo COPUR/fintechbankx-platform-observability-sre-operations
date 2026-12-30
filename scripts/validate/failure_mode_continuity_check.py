@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Validate platform failure mode and business continuity review idempotency (PLT-769).
+"""Validate platform failure mode and business continuity review & audit trail (PLT-769 / PLT-776).
 
 Reads configuration from environment variables (Twelve-Factor III):
   FBX_REPO_ROOT           Repository root directory (default: .)
   FBX_CHOREOGRAPHY_REF    Choreography reference path (default: docs/README.md)
   FBX_AUDIT_STORE_PATH    Optional JSONL audit store path (in-memory if unset)
-  FBX_CARD_ID             Card identifier (default: PLT-769)
+  FBX_AUDIT_EXPORT_PATH   Optional JSON audit trail export path
+  FBX_CARD_ID             Card identifier (default: PLT-776)
   FBX_ACTOR_ROLE          Canonical role identifier (default: owner)
   FBX_DEFAULT_RTO_SECONDS Default RTO target in seconds (default: 900)
   FBX_STRICT_ANONYMITY    Enforce role-only anonymity (default: true)
@@ -13,6 +14,7 @@ Reads configuration from environment variables (Twelve-Factor III):
 from __future__ import annotations
 
 import argparse
+import json
 import pathlib
 import sys
 
@@ -23,12 +25,37 @@ if str(SRC) not in sys.path:
 
 from failure_mode_continuity.adapters import (
     InMemoryIdempotentAuditStore,
+    JsonAuditTrailExporter,
     JsonlIdempotentAuditStore,
     RepoContinuityEvidenceAdapter,
     SystemClock,
 )
 from failure_mode_continuity.config import ContinuityConfig, emit_continuity_log
+from failure_mode_continuity.domain import verify_audit_trail_export
 from failure_mode_continuity.service import FailureModeContinuityService
+
+
+def _verify_export_file(export_file: pathlib.Path, *, strict_anonymity: bool) -> int:
+    if not export_file.is_file():
+        print(f"audit-trail-verify: FAIL file not found: {export_file}", file=sys.stderr)
+        return 1
+    try:
+        payload = json.loads(export_file.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        print(f"audit-trail-verify: FAIL invalid JSON: {exc}", file=sys.stderr)
+        return 1
+
+    verification = verify_audit_trail_export(payload, strict_anonymity=strict_anonymity)
+    if not verification.valid:
+        for err in verification.errors:
+            print(f"audit-trail-verify: FAIL {err}", file=sys.stderr)
+        return 1
+
+    print(
+        f"audit-trail-verify: OK {verification.entry_count} entries verified "
+        f"(chain_head={verification.head_hash[:12]})"
+    )
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -38,9 +65,20 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Emit structured JSON summary to stdout",
     )
+    parser.add_argument(
+        "--verify-audit-trail",
+        type=pathlib.Path,
+        default=None,
+        help="Verify a serialized audit trail export JSON file fail-closed",
+    )
     args = parser.parse_args(argv)
 
     cfg = ContinuityConfig.from_env()
+    if args.verify_audit_trail is not None:
+        return _verify_export_file(
+            args.verify_audit_trail, strict_anonymity=cfg.strict_anonymity
+        )
+
     store = (
         JsonlIdempotentAuditStore(cfg.audit_store_path)
         if cfg.audit_store_path is not None
@@ -62,19 +100,30 @@ def main(argv: list[str] | None = None) -> int:
         default_rto_seconds=cfg.default_rto_seconds,
     )
 
+    export_digest: str | None = None
+    if summary.complete and cfg.audit_export_path is not None:
+        export = service.export_audit_trail(
+            card_id=cfg.card_id, choreography_ref=cfg.choreography_ref
+        )
+        JsonAuditTrailExporter().write_export(cfg.audit_export_path, export)
+        export_digest = export.export_digest
+
     if args.json_log:
+        details = {
+            "recorded_count": summary.recorded_count,
+            "replayed_count": summary.replayed_count,
+            "gap_count": len(summary.gap_reports),
+            "chain_valid": summary.chain_verification.valid,
+        }
+        if export_digest is not None:
+            details["export_digest"] = export_digest
         emit_continuity_log(
             event="continuity.repository_audit",
             card_id=cfg.card_id,
             failure_mode_id="REPOSITORY",
             outcome="OK" if summary.complete else "FAIL",
             entry_hash=summary.chain_verification.head_hash,
-            details={
-                "recorded_count": summary.recorded_count,
-                "replayed_count": summary.replayed_count,
-                "gap_count": len(summary.gap_reports),
-                "chain_valid": summary.chain_verification.valid,
-            },
+            details=details,
         )
 
     if not summary.complete:

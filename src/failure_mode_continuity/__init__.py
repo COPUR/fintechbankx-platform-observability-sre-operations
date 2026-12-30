@@ -1,17 +1,24 @@
-"""Platform failure mode and business continuity review domain (idempotency)."""
+"""Platform failure mode and business continuity review domain (idempotency & audit trail)."""
 from failure_mode_continuity.adapters import (
     InMemoryIdempotentAuditStore,
+    JsonAuditTrailExporter,
     JsonlIdempotentAuditStore,
     RepoContinuityEvidenceAdapter,
     SystemClock,
 )
 from failure_mode_continuity.config import ContinuityConfig, emit_continuity_log
 from failure_mode_continuity.domain import (
+    AUDIT_EXPORT_SCHEMA_VERSION,
     GENESIS_HASH,
     ArchitectureGapError,
     ArchitectureGapIssue,
     ArchitectureGapReport,
     AuditChainVerification,
+    AuditTrailError,
+    AuditTrailExport,
+    AuditTrailIntegrityError,
+    AuditTrailQuery,
+    AuditTrailSnapshot,
     ContinuityAuditEntry,
     ContinuityAuditSummary,
     ContinuityReviewError,
@@ -24,15 +31,23 @@ from failure_mode_continuity.domain import (
     assert_valid_transition,
     is_safe_repo_relative_path,
     is_valid_actor_role,
+    verify_audit_entries,
+    verify_audit_trail_export,
 )
 from failure_mode_continuity.service import FailureModeContinuityService
 
 __all__ = [
+    "AUDIT_EXPORT_SCHEMA_VERSION",
     "GENESIS_HASH",
     "ArchitectureGapError",
     "ArchitectureGapIssue",
     "ArchitectureGapReport",
     "AuditChainVerification",
+    "AuditTrailError",
+    "AuditTrailExport",
+    "AuditTrailIntegrityError",
+    "AuditTrailQuery",
+    "AuditTrailSnapshot",
     "ContinuityAuditEntry",
     "ContinuityAuditSummary",
     "ContinuityConfig",
@@ -44,6 +59,7 @@ __all__ = [
     "IdempotentReviewOutcome",
     "InMemoryIdempotentAuditStore",
     "InvalidReviewTransitionError",
+    "JsonAuditTrailExporter",
     "JsonlIdempotentAuditStore",
     "RepoContinuityEvidenceAdapter",
     "ReviewState",
@@ -52,4 +68,6 @@ __all__ = [
     "emit_continuity_log",
     "is_safe_repo_relative_path",
     "is_valid_actor_role",
+    "verify_audit_entries",
+    "verify_audit_trail_export",
 ]

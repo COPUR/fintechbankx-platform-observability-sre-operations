@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 
 from failure_mode_continuity.domain import (
     GENESIS_HASH,
+    AuditTrailExport,
     ContinuityAuditEntry,
     FailureModeReviewRecord,
     IdempotentReviewOutcome,
@@ -221,3 +222,28 @@ class JsonlIdempotentAuditStore(InMemoryIdempotentAuditStore):
             raise
 
         super().commit_atomic(idempotency_key, payload_digest, record, entry)
+
+
+class JsonAuditTrailExporter:
+    """Atomic JSON file exporter and reader for tamper-evident audit trail bundles."""
+
+    def write_export(self, file_path: pathlib.Path, export: AuditTrailExport) -> None:
+        file_path.parent.mkdir(parents=True, exist_ok=True)
+        content = json.dumps(export.to_dict(), sort_keys=True, indent=2) + "\n"
+        fd, tmp_name = tempfile.mkstemp(
+            dir=str(file_path.parent), prefix=".audit-export-", suffix=".tmp"
+        )
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                handle.write(content)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(tmp_name, file_path)
+        except Exception:
+            if os.path.exists(tmp_name):
+                os.unlink(tmp_name)
+            raise
+
+    def read_export(self, file_path: pathlib.Path) -> AuditTrailExport:
+        raw = json.loads(file_path.read_text(encoding="utf-8"))
+        return AuditTrailExport.from_dict(raw)
