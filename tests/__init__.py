@@ -1,1 +1,1 @@
-"""Test package for platform observability and SRE operations."""
+"""Test suite for platform failure mode and business continuity review."""

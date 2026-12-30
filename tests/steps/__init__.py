@@ -1,1 +1,1 @@
-"""Executable Gherkin step definitions for platform observability tests."""
+"""Executable Gherkin step definitions for platform failure mode continuity tests."""
