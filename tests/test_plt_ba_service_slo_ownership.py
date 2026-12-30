@@ -148,7 +148,7 @@ class TestPlt774ServiceSloOwnershipAuditTrail(unittest.TestCase):
             (self._valid_request(objective_target=0.0), "INVALID_OBJECTIVE_TARGET"),
             (self._valid_request(objective_target=100.0), "INVALID_OBJECTIVE_TARGET"),
             (self._valid_request(owner_role="user@example.invalid"), "ANONYMITY_VIOLATION"),
-            (self._valid_request(actor_role="Alice Smith"), "ANONYMITY_VIOLATION"),
+            (self._valid_request(actor_role="Person Name"), "ANONYMITY_VIOLATION"),
             (self._valid_request(choreography_ref=""), "MISSING_CHOREOGRAPHY_REF"),
             (self._valid_request(choreography_ref="../escape.md"), "INVALID_PATH"),
             (self._valid_request(choreography_ref="docs/NO_SUCH_DOC.md"), "CHOREOGRAPHY_REF_NOT_FOUND"),
