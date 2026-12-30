@@ -5,6 +5,10 @@ from typing import Any
 
 from failure_mode_continuity.domain import (
     AUDIT_EXPORT_SCHEMA_VERSION,
+    DEFAULT_MAX_RTO_SECONDS,
+    MAX_IDEMPOTENCY_KEY_LENGTH,
+    MAX_IDENTIFIER_LENGTH,
+    MAX_PATH_LENGTH,
     ArchitectureGapError,
     ArchitectureGapIssue,
     ArchitectureGapReport,
@@ -19,10 +23,16 @@ from failure_mode_continuity.domain import (
     FailureModeReviewRequest,
     IdempotencyConflictError,
     IdempotentReviewOutcome,
+    InputValidationError,
+    InputValidationIssue,
+    InputValidationReport,
     ReviewState,
     assert_valid_transition,
+    has_control_characters,
     is_safe_repo_relative_path,
     is_valid_actor_role,
+    is_valid_rto_seconds,
+    parse_review_request,
     verify_audit_entries,
     verify_audit_trail_export,
 )
@@ -43,49 +53,154 @@ class FailureModeContinuityService:
         audit_store: IdempotentAuditStorePort,
         clock: ClockPort,
         strict_anonymity: bool = True,
+        max_rto_seconds: int = DEFAULT_MAX_RTO_SECONDS,
     ) -> None:
+        if not is_valid_rto_seconds(max_rto_seconds, max_rto_seconds=max_rto_seconds if isinstance(max_rto_seconds, int) and not isinstance(max_rto_seconds, bool) and max_rto_seconds > 0 else 1):
+            raise InputValidationError(
+                InputValidationReport(
+                    valid=False,
+                    issues=(
+                        InputValidationIssue(
+                            "INVALID_MAX_RTO",
+                            "max_rto_seconds",
+                            "max_rto_seconds must be a positive integer",
+                        ),
+                    ),
+                )
+            )
         self.evidence_repo = evidence_repo
         self.audit_store = audit_store
         self.clock = clock
         self.strict_anonymity = strict_anonymity
+        self.max_rto_seconds = max_rto_seconds
+
+    def _safe_str(
+        self,
+        field_name: str,
+        value: Any,
+        *,
+        max_length: int,
+        issues: list[ArchitectureGapIssue],
+    ) -> str:
+        if not isinstance(value, str):
+            issues.append(
+                ArchitectureGapIssue(
+                    "INVALID_FIELD_TYPE", field_name, f"{field_name} must be a string"
+                )
+            )
+            return ""
+        if has_control_characters(value):
+            issues.append(
+                ArchitectureGapIssue(
+                    "CONTROL_CHARACTER_FORBIDDEN",
+                    field_name,
+                    f"{field_name} must not contain control characters",
+                )
+            )
+        if len(value) > max_length:
+            issues.append(
+                ArchitectureGapIssue(
+                    "FIELD_TOO_LONG",
+                    field_name,
+                    f"{field_name} exceeds maximum length of {max_length}",
+                )
+            )
+        return value
 
     def validate_review(self, request: FailureModeReviewRequest) -> ArchitectureGapReport:
         """FP2: Validate detection & recovery evidence with zero state writes (0 W)."""
         issues: list[ArchitectureGapIssue] = []
 
-        if not request.card_id.strip():
+        card_id = self._safe_str(
+            "card_id", request.card_id, max_length=MAX_IDENTIFIER_LENGTH, issues=issues
+        )
+        use_case_id = self._safe_str(
+            "use_case_id", request.use_case_id, max_length=MAX_IDENTIFIER_LENGTH, issues=issues
+        )
+        feature_set_id = self._safe_str(
+            "feature_set_id",
+            request.feature_set_id,
+            max_length=MAX_IDENTIFIER_LENGTH,
+            issues=issues,
+        )
+        feature_id = self._safe_str(
+            "feature_id", request.feature_id, max_length=MAX_IDENTIFIER_LENGTH, issues=issues
+        )
+        failure_mode_id = self._safe_str(
+            "failure_mode_id",
+            request.failure_mode_id,
+            max_length=MAX_IDENTIFIER_LENGTH,
+            issues=issues,
+        )
+        idempotency_key = self._safe_str(
+            "idempotency_key",
+            request.idempotency_key,
+            max_length=MAX_IDEMPOTENCY_KEY_LENGTH,
+            issues=issues,
+        )
+        actor_role = self._safe_str(
+            "actor_role", request.actor_role, max_length=MAX_IDENTIFIER_LENGTH, issues=issues
+        )
+        choreography_raw = self._safe_str(
+            "choreography_ref",
+            request.choreography_ref,
+            max_length=MAX_PATH_LENGTH,
+            issues=issues,
+        )
+        detection_raw = self._safe_str(
+            "detection_ref", request.detection_ref, max_length=MAX_PATH_LENGTH, issues=issues
+        )
+        signal_raw = self._safe_str(
+            "detection_signal",
+            request.detection_signal,
+            max_length=MAX_IDENTIFIER_LENGTH,
+            issues=issues,
+        )
+        recovery_raw = self._safe_str(
+            "recovery_ref", request.recovery_ref, max_length=MAX_PATH_LENGTH, issues=issues
+        )
+
+        if isinstance(request.card_id, str) and not card_id.strip():
             issues.append(ArchitectureGapIssue("MISSING_CARD_ID", "card_id", "card_id is required"))
-        if not request.use_case_id.strip():
+        if isinstance(request.use_case_id, str) and not use_case_id.strip():
             issues.append(
                 ArchitectureGapIssue("MISSING_USE_CASE_ID", "use_case_id", "use_case_id is required")
             )
-        if not request.feature_set_id.strip():
+        if isinstance(request.feature_set_id, str) and not feature_set_id.strip():
             issues.append(
                 ArchitectureGapIssue(
                     "MISSING_FEATURE_SET_ID", "feature_set_id", "feature_set_id is required"
                 )
             )
-        if not request.feature_id.strip():
+        if isinstance(request.feature_id, str) and not feature_id.strip():
             issues.append(
                 ArchitectureGapIssue("MISSING_FEATURE_ID", "feature_id", "feature_id is required")
             )
-        if not request.failure_mode_id.strip():
+        if isinstance(request.failure_mode_id, str) and not failure_mode_id.strip():
             issues.append(
                 ArchitectureGapIssue(
                     "MISSING_FAILURE_MODE_ID", "failure_mode_id", "failure_mode_id is required"
                 )
             )
-        if not request.idempotency_key.strip():
+        if isinstance(request.idempotency_key, str) and not idempotency_key.strip():
             issues.append(
                 ArchitectureGapIssue(
                     "MISSING_IDEMPOTENCY_KEY", "idempotency_key", "idempotency_key is required"
                 )
             )
-        if request.rto_seconds <= 0:
+        if isinstance(request.rto_seconds, bool) or not isinstance(request.rto_seconds, int) or request.rto_seconds <= 0:
             issues.append(
                 ArchitectureGapIssue("INVALID_RTO", "rto_seconds", "rto_seconds must be positive")
             )
-        if self.strict_anonymity and not is_valid_actor_role(request.actor_role):
+        elif request.rto_seconds > self.max_rto_seconds:
+            issues.append(
+                ArchitectureGapIssue(
+                    "RTO_OUT_OF_RANGE",
+                    "rto_seconds",
+                    f"rto_seconds exceeds maximum of {self.max_rto_seconds}",
+                )
+            )
+        if self.strict_anonymity and isinstance(request.actor_role, str) and not is_valid_actor_role(actor_role):
             issues.append(
                 ArchitectureGapIssue(
                     "ANONYMITY_VIOLATION",
@@ -94,14 +209,14 @@ class FailureModeContinuityService:
                 )
             )
 
-        choreography = request.choreography_ref.strip()
-        if not choreography:
+        choreography = choreography_raw.strip()
+        if isinstance(request.choreography_ref, str) and not choreography:
             issues.append(
                 ArchitectureGapIssue(
                     "MISSING_CHOREOGRAPHY_REF", "choreography_ref", "choreography_ref is required"
                 )
             )
-        elif not is_safe_repo_relative_path(choreography):
+        elif choreography and not is_safe_repo_relative_path(choreography):
             issues.append(
                 ArchitectureGapIssue(
                     "INVALID_PATH",
@@ -109,7 +224,7 @@ class FailureModeContinuityService:
                     f"choreography_ref '{choreography}' must be repo-relative",
                 )
             )
-        elif not self.evidence_repo.artifact_exists(choreography):
+        elif choreography and not self.evidence_repo.artifact_exists(choreography):
             issues.append(
                 ArchitectureGapIssue(
                     "CHOREOGRAPHY_REF_NOT_FOUND",
@@ -118,9 +233,9 @@ class FailureModeContinuityService:
                 )
             )
 
-        detection = request.detection_ref.strip()
+        detection = detection_raw.strip()
         detection_valid = False
-        if not detection:
+        if isinstance(request.detection_ref, str) and not detection:
             issues.append(
                 ArchitectureGapIssue(
                     "MISSING_DETECTION_EVIDENCE",
@@ -128,13 +243,13 @@ class FailureModeContinuityService:
                     "detection evidence path is required",
                 )
             )
-        elif not is_safe_repo_relative_path(detection):
+        elif detection and not is_safe_repo_relative_path(detection):
             issues.append(
                 ArchitectureGapIssue(
                     "INVALID_PATH", "detection_ref", f"detection_ref '{detection}' is invalid"
                 )
             )
-        elif not self.evidence_repo.artifact_exists(detection):
+        elif detection and not self.evidence_repo.artifact_exists(detection):
             issues.append(
                 ArchitectureGapIssue(
                     "DETECTION_NOT_FOUND",
@@ -142,11 +257,11 @@ class FailureModeContinuityService:
                     f"detection artifact '{detection}' does not exist",
                 )
             )
-        else:
+        elif detection:
             detection_valid = True
 
-        signal = request.detection_signal.strip()
-        if not signal:
+        signal = signal_raw.strip()
+        if isinstance(request.detection_signal, str) and not signal:
             issues.append(
                 ArchitectureGapIssue(
                     "MISSING_DETECTION_SIGNAL",
@@ -154,7 +269,7 @@ class FailureModeContinuityService:
                     "detection_signal is required",
                 )
             )
-        elif detection_valid and not self.evidence_repo.signal_exists(detection, signal):
+        elif signal and detection_valid and not self.evidence_repo.signal_exists(detection, signal):
             issues.append(
                 ArchitectureGapIssue(
                     "SIGNAL_NOT_FOUND_IN_DETECTION",
@@ -163,8 +278,8 @@ class FailureModeContinuityService:
                 )
             )
 
-        recovery = request.recovery_ref.strip()
-        if not recovery:
+        recovery = recovery_raw.strip()
+        if isinstance(request.recovery_ref, str) and not recovery:
             issues.append(
                 ArchitectureGapIssue(
                     "MISSING_RECOVERY_EVIDENCE",
@@ -172,13 +287,13 @@ class FailureModeContinuityService:
                     "recovery evidence path (runbook or drill) is required",
                 )
             )
-        elif not is_safe_repo_relative_path(recovery):
+        elif recovery and not is_safe_repo_relative_path(recovery):
             issues.append(
                 ArchitectureGapIssue(
                     "INVALID_PATH", "recovery_ref", f"recovery_ref '{recovery}' is invalid"
                 )
             )
-        elif not self.evidence_repo.artifact_exists(recovery):
+        elif recovery and not self.evidence_repo.artifact_exists(recovery):
             issues.append(
                 ArchitectureGapIssue(
                     "RECOVERY_NOT_FOUND",
@@ -188,12 +303,30 @@ class FailureModeContinuityService:
             )
 
         return ArchitectureGapReport(
-            card_id=request.card_id,
-            failure_mode_id=request.failure_mode_id,
-            detection_ref=request.detection_ref,
-            recovery_ref=request.recovery_ref,
+            card_id=card_id,
+            failure_mode_id=failure_mode_id,
+            detection_ref=detection_raw,
+            recovery_ref=recovery_raw,
             issues=tuple(issues),
         )
+
+    def validate_raw_review_payload(self, payload: Any) -> ArchitectureGapReport:
+        """FP2: Strictly parse raw input and verify repository evidence with zero state writes."""
+        request = parse_review_request(
+            payload,
+            max_rto_seconds=self.max_rto_seconds,
+            strict_anonymity=self.strict_anonymity,
+        )
+        return self.validate_review(request)
+
+    def process_raw_review_payload(self, payload: Any) -> IdempotentReviewOutcome:
+        """FP1: Strictly parse raw input fail-closed before idempotent atomic recording."""
+        request = parse_review_request(
+            payload,
+            max_rto_seconds=self.max_rto_seconds,
+            strict_anonymity=self.strict_anonymity,
+        )
+        return self.process_review(request)
 
     def process_review(self, request: FailureModeReviewRequest) -> IdempotentReviewOutcome:
         """FP1: Idempotently validate and atomically record a failure-mode continuity review."""

@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
-"""Validate platform failure mode and business continuity review & audit trail (PLT-769 / PLT-776).
+"""Validate platform failure mode and business continuity review, audit trail & input validation (PLT-769 / PLT-776 / PLT-796).
 
 Reads configuration from environment variables (Twelve-Factor III):
   FBX_REPO_ROOT           Repository root directory (default: .)
   FBX_CHOREOGRAPHY_REF    Choreography reference path (default: docs/README.md)
   FBX_AUDIT_STORE_PATH    Optional JSONL audit store path (in-memory if unset)
   FBX_AUDIT_EXPORT_PATH   Optional JSON audit trail export path
-  FBX_CARD_ID             Card identifier (default: PLT-776)
+  FBX_CARD_ID             Card identifier (default: PLT-796)
   FBX_ACTOR_ROLE          Canonical role identifier (default: owner)
   FBX_DEFAULT_RTO_SECONDS Default RTO target in seconds (default: 900)
+  FBX_MAX_RTO_SECONDS     Maximum allowed RTO in seconds (default: 2592000)
   FBX_STRICT_ANONYMITY    Enforce role-only anonymity (default: true)
 """
 from __future__ import annotations
@@ -31,8 +32,45 @@ from failure_mode_continuity.adapters import (
     SystemClock,
 )
 from failure_mode_continuity.config import ContinuityConfig, emit_continuity_log
-from failure_mode_continuity.domain import verify_audit_trail_export
+from failure_mode_continuity.domain import InputValidationError, verify_audit_trail_export
 from failure_mode_continuity.service import FailureModeContinuityService
+
+
+def _validate_request_file(
+    request_file: pathlib.Path, *, service: FailureModeContinuityService
+) -> int:
+    if not request_file.is_file():
+        print(f"input-validation: FAIL file not found: {request_file}", file=sys.stderr)
+        return 1
+    try:
+        payload = json.loads(request_file.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        print(f"input-validation: FAIL invalid JSON: {exc}", file=sys.stderr)
+        return 1
+
+    try:
+        report = service.validate_raw_review_payload(payload)
+    except InputValidationError as exc:
+        for issue in exc.report.issues:
+            print(
+                f"input-validation: FAIL {issue.field}: {issue.code} ({issue.message})",
+                file=sys.stderr,
+            )
+        return 1
+
+    if not report.complete:
+        for gap in report.issues:
+            print(
+                f"input-validation: FAIL {gap.field}: {gap.code} ({gap.message})",
+                file=sys.stderr,
+            )
+        return 1
+
+    print(
+        f"input-validation: OK {report.failure_mode_id} "
+        f"(detection={report.detection_ref}, recovery={report.recovery_ref})"
+    )
+    return 0
 
 
 def _verify_export_file(export_file: pathlib.Path, *, strict_anonymity: bool) -> int:
@@ -71,9 +109,24 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="Verify a serialized audit trail export JSON file fail-closed",
     )
+    parser.add_argument(
+        "--validate-request",
+        type=pathlib.Path,
+        default=None,
+        help="Validate a JSON failure-mode continuity review request fail-closed (0 writes)",
+    )
     args = parser.parse_args(argv)
 
-    cfg = ContinuityConfig.from_env()
+    try:
+        cfg = ContinuityConfig.from_env()
+    except InputValidationError as exc:
+        for issue in exc.report.issues:
+            print(
+                f"continuity-config: FAIL {issue.field}: {issue.code} ({issue.message})",
+                file=sys.stderr,
+            )
+        return 1
+
     if args.verify_audit_trail is not None:
         return _verify_export_file(
             args.verify_audit_trail, strict_anonymity=cfg.strict_anonymity
@@ -89,7 +142,10 @@ def main(argv: list[str] | None = None) -> int:
         audit_store=store,
         clock=SystemClock(),
         strict_anonymity=cfg.strict_anonymity,
+        max_rto_seconds=cfg.max_rto_seconds,
     )
+    if args.validate_request is not None:
+        return _validate_request_file(args.validate_request, service=service)
     summary = service.audit_repository(
         card_id=cfg.card_id,
         use_case_id=cfg.use_case_id,

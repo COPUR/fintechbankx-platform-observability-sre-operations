@@ -1,4 +1,4 @@
-"""Platform failure mode and business continuity review domain (idempotency & audit trail)."""
+"""Platform failure mode and business continuity review domain (idempotency, audit trail & input validation)."""
 from failure_mode_continuity.adapters import (
     InMemoryIdempotentAuditStore,
     JsonAuditTrailExporter,
@@ -9,7 +9,12 @@ from failure_mode_continuity.adapters import (
 from failure_mode_continuity.config import ContinuityConfig, emit_continuity_log
 from failure_mode_continuity.domain import (
     AUDIT_EXPORT_SCHEMA_VERSION,
+    DEFAULT_MAX_RTO_SECONDS,
     GENESIS_HASH,
+    MAX_IDEMPOTENCY_KEY_LENGTH,
+    MAX_IDENTIFIER_LENGTH,
+    MAX_PATH_LENGTH,
+    REVIEW_REQUEST_FIELDS,
     ArchitectureGapError,
     ArchitectureGapIssue,
     ArchitectureGapReport,
@@ -26,11 +31,20 @@ from failure_mode_continuity.domain import (
     FailureModeReviewRequest,
     IdempotencyConflictError,
     IdempotentReviewOutcome,
+    InputValidationError,
+    InputValidationIssue,
+    InputValidationReport,
     InvalidReviewTransitionError,
     ReviewState,
     assert_valid_transition,
+    has_control_characters,
     is_safe_repo_relative_path,
     is_valid_actor_role,
+    is_valid_idempotency_key,
+    is_valid_identifier,
+    is_valid_rto_seconds,
+    parse_review_request,
+    validate_review_request_input,
     verify_audit_entries,
     verify_audit_trail_export,
 )
@@ -38,7 +52,12 @@ from failure_mode_continuity.service import FailureModeContinuityService
 
 __all__ = [
     "AUDIT_EXPORT_SCHEMA_VERSION",
+    "DEFAULT_MAX_RTO_SECONDS",
     "GENESIS_HASH",
+    "MAX_IDEMPOTENCY_KEY_LENGTH",
+    "MAX_IDENTIFIER_LENGTH",
+    "MAX_PATH_LENGTH",
+    "REVIEW_REQUEST_FIELDS",
     "ArchitectureGapError",
     "ArchitectureGapIssue",
     "ArchitectureGapReport",
@@ -58,6 +77,9 @@ __all__ = [
     "IdempotencyConflictError",
     "IdempotentReviewOutcome",
     "InMemoryIdempotentAuditStore",
+    "InputValidationError",
+    "InputValidationIssue",
+    "InputValidationReport",
     "InvalidReviewTransitionError",
     "JsonAuditTrailExporter",
     "JsonlIdempotentAuditStore",
@@ -66,8 +88,14 @@ __all__ = [
     "SystemClock",
     "assert_valid_transition",
     "emit_continuity_log",
+    "has_control_characters",
     "is_safe_repo_relative_path",
     "is_valid_actor_role",
+    "is_valid_idempotency_key",
+    "is_valid_identifier",
+    "is_valid_rto_seconds",
+    "parse_review_request",
+    "validate_review_request_input",
     "verify_audit_entries",
     "verify_audit_trail_export",
 ]
