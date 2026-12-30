@@ -74,6 +74,8 @@ rules() {
   fi
   step "alert metadata, runbooks and rendered PrometheusRule CRs"
   python3 scripts/rules/rules_tool.py check
+  step "platform observability requirements traceability audit (PLT-780)"
+  python3 scripts/validate/observability_traceability_check.py
   step "amtool check-config, routing cases and inhibition cases (alertmanager.config from kube-prometheus-stack values)"
   python3 -c 'import sys,yaml; v=yaml.safe_load(open("deploy/values/kube-prometheus-stack.yaml")); yaml.safe_dump(v["alertmanager"]["config"], sys.stdout)' > "${OUT}/alertmanager.yaml"
   if need alertmanager "the Alertmanager inhibition cases"; then

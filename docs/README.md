@@ -3,6 +3,7 @@
 Service-level architecture, contracts, and test references for `fintechbankx-platform-observability-sre-operations`.
 
 - [Platform observability (deployment, mesh model, onboarding, SLOs, AWS dependencies)](observability/PLATFORM_OBSERVABILITY.md)
+- [Observability requirements traceability and audit trail](observability/OBSERVABILITY_REQUIREMENTS_TRACEABILITY.md)
 - [Runbooks (one per alert)](runbooks/README.md)
 - [Cell-based architecture plan](architecture/CELL_BASED_ARCHITECTURE_IMPLEMENTATION_PLAN.md)
 - [Cell architecture backlog board](project-management/CELL_ARCHITECTURE_BACKLOG_BOARD.md)

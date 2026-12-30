@@ -127,6 +127,10 @@ jobs:
             echo "No Java controller sources in this repository; guardrail check skipped."
           fi
 
+      - name: Guardrail - observability traceability Gherkin and unit tests
+        shell: bash
+        run: python3 -m unittest discover -s tests -v
+
   security:
     name: ci/security
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
