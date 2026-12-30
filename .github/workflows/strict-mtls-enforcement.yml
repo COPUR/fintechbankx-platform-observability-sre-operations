@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   strict-mtls:
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ github.event.repository.private && fromJSON('["self-hosted","linux","copur-free"]') || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
       - name: Checkout
