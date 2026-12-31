@@ -1,9 +1,10 @@
-"""Executable Gherkin step definitions for PLT-780 observability traceability."""
+"""Executable Gherkin step definitions for PLT-780 / PLT-804 observability traceability."""
 from __future__ import annotations
 
 import pathlib
 import re
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -184,6 +185,95 @@ def step_then_fails_closed_zero_corruption(ctx: ScenarioContext) -> None:
         raise AssertionError(f"Audit chain corrupted after rejected request: {verification}")
 
 
+def step_then_concurrent_traceability_updates_serialize(
+    ctx: ScenarioContext, card_id: str
+) -> None:
+    rt = _load_runtime()
+    concurrent_requests = [
+        rt["TraceabilityRequest"](
+            card_id=card_id,
+            use_case_id="UC-BA-01",
+            feature_set_id="BA-FS-01",
+            feature_id="BA-F01",
+            requirement_id="REQ-OBS-AVAIL-001",
+            choreography_ref=ctx.choreography_ref,
+            source="slo/svc-acc-accounts-ledger.yaml",
+            indicator="requests-latency",
+            runbook_ref="docs/runbooks/SLOLatencyBudgetBurn.md",
+            actor_role="owner",
+            idempotency_key="step-conc-v2",
+            expected_version=1,
+        ),
+        rt["TraceabilityRequest"](
+            card_id=card_id,
+            use_case_id="UC-BA-01",
+            feature_set_id="BA-FS-01",
+            feature_id="BA-F01",
+            requirement_id="REQ-OBS-HEALTH-002",
+            choreography_ref=ctx.choreography_ref,
+            source="prometheus/rules/service-health.rules.yml",
+            indicator="ServiceAllInstancesDown",
+            runbook_ref="docs/runbooks/ServiceAllInstancesDown.md",
+            actor_role="owner",
+            idempotency_key="step-conc-002",
+            expected_version=0,
+        ),
+    ]
+    outcomes = ctx.service.process_requests_concurrent(concurrent_requests, max_workers=2)
+    if len(outcomes) != 2:
+        raise AssertionError(f"Expected 2 concurrent outcomes, got {len(outcomes)}")
+    if ctx.store.current_version("REQ-OBS-AVAIL-001") != 2:
+        raise AssertionError("Expected optimistic version bump to 2 for REQ-OBS-AVAIL-001")
+    verification = ctx.service.verify_audit_chain()
+    if not verification.valid or verification.entry_count != 3:
+        raise AssertionError(f"Audit chain invalid after concurrent updates: {verification}")
+
+
+def step_then_stale_concurrent_traceability_rejected(ctx: ScenarioContext) -> None:
+    from observability_traceability.domain import TraceabilityConcurrencyError
+
+    rt = _load_runtime()
+    competing = [
+        rt["TraceabilityRequest"](
+            card_id=ctx.request.card_id,
+            use_case_id="UC-BA-01",
+            feature_set_id="BA-FS-01",
+            feature_id="BA-F01",
+            requirement_id="REQ-OBS-BASELINE-001",
+            choreography_ref="docs/README.md",
+            source="prometheus/rules/service-health.rules.yml",
+            indicator="ServiceAllInstancesDown" if idx == 0 else "ServiceInstanceScrapeFailing",
+            runbook_ref=(
+                "docs/runbooks/ServiceAllInstancesDown.md"
+                if idx == 0
+                else "docs/runbooks/ServiceInstanceScrapeFailing.md"
+            ),
+            actor_role="owner",
+            idempotency_key=f"step-race-{idx}",
+            expected_version=1,
+        )
+        for idx in range(2)
+    ]
+
+    def _run(req: Any) -> str:
+        try:
+            ctx.service.process_request(req)
+            return "ok"
+        except TraceabilityConcurrencyError:
+            return "conflict"
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(_run, competing))
+    if results.count("ok") != 1 or results.count("conflict") != 1:
+        raise AssertionError(
+            f"Expected 1 winner and 1 TraceabilityConcurrencyError, got {results}"
+        )
+    if ctx.store.current_version("REQ-OBS-BASELINE-001") != 2:
+        raise AssertionError("Expected version 2 after single concurrent winner")
+    if not ctx.service.verify_audit_chain().valid:
+        raise AssertionError("Audit chain corrupted after concurrent conflict")
+
+
 STEP_PATTERNS: list[tuple[re.Pattern[str], Any]] = [
     (
         re.compile(r'^the PLT-BA service domain follows choreography reference "([^"]+)"$'),
@@ -198,6 +288,12 @@ STEP_PATTERNS: list[tuple[re.Pattern[str], Any]] = [
         step_then_atomic_auditable_outcome,
     ),
     (
+        re.compile(
+            r'^concurrent traceability updates for "([^"]+)" serialize safely with optimistic version control and an intact audit hash chain$'
+        ),
+        step_then_concurrent_traceability_updates_serialize,
+    ),
+    (
         re.compile(r'^a malformed or out-of-policy request for "([^"]+)"$'),
         step_given_malformed_request,
     ),
@@ -208,6 +304,12 @@ STEP_PATTERNS: list[tuple[re.Pattern[str], Any]] = [
     (
         re.compile(r"^it fails closed with an explicit error and zero state corruption$"),
         step_then_fails_closed_zero_corruption,
+    ),
+    (
+        re.compile(
+            r"^a stale-version concurrent traceability update is rejected fail-closed with zero state corruption$"
+        ),
+        step_then_stale_concurrent_traceability_rejected,
     ),
 ]
 
