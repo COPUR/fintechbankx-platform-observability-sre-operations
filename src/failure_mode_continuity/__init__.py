@@ -1,4 +1,4 @@
-"""Platform failure mode and business continuity review domain (idempotency & audit trail)."""
+"""Platform failure mode and business continuity review domain (idempotency, audit trail & concurrency)."""
 from failure_mode_continuity.adapters import (
     InMemoryIdempotentAuditStore,
     JsonAuditTrailExporter,
@@ -19,6 +19,7 @@ from failure_mode_continuity.domain import (
     AuditTrailIntegrityError,
     AuditTrailQuery,
     AuditTrailSnapshot,
+    ConcurrencyConflictError,
     ContinuityAuditEntry,
     ContinuityAuditSummary,
     ContinuityReviewError,
@@ -48,6 +49,7 @@ __all__ = [
     "AuditTrailIntegrityError",
     "AuditTrailQuery",
     "AuditTrailSnapshot",
+    "ConcurrencyConflictError",
     "ContinuityAuditEntry",
     "ContinuityAuditSummary",
     "ContinuityConfig",

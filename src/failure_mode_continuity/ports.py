@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import pathlib
+from contextlib import AbstractContextManager
 from typing import Protocol
 
 from failure_mode_continuity.domain import (
@@ -26,12 +27,21 @@ class ContinuityEvidencePort(Protocol):
 
 
 class IdempotentAuditStorePort(Protocol):
-    """Outbound port for atomic, idempotent persistence of continuity reviews."""
+    """Outbound port for concurrency-safe, atomic, idempotent persistence of continuity reviews."""
+
+    def lock(self) -> AbstractContextManager[None]:
+        """Acquire a re-entrant mutual-exclusion lock for atomic read-check-write."""
 
     def get_by_idempotency_key(
         self, idempotency_key: str
     ) -> tuple[str, IdempotentReviewOutcome] | None:
         """Return (payload_digest, outcome) for a committed idempotency key, or None."""
+
+    def current_version(self, failure_mode_id: str) -> int:
+        """Return the current optimistic-locking version for failure_mode_id (0 if new)."""
+
+    def get_latest_record(self, failure_mode_id: str) -> FailureModeReviewRecord | None:
+        """Return the latest committed record for failure_mode_id, or None."""
 
     def head_hash(self) -> str:
         """Return the current head hash of the audit chain (or GENESIS_HASH)."""
@@ -47,6 +57,16 @@ class IdempotentAuditStorePort(Protocol):
         entry: ContinuityAuditEntry,
     ) -> None:
         """Persist review record, audit entry, and idempotency key atomically."""
+
+    def commit_atomic_cas(
+        self,
+        idempotency_key: str,
+        payload_digest: str,
+        expected_version: int | None,
+        record: FailureModeReviewRecord,
+        entry: ContinuityAuditEntry,
+    ) -> None:
+        """Verify expected_version (if given) and persist record + audit entry atomically."""
 
     def list_records(self) -> list[FailureModeReviewRecord]:
         """Return all committed review records in commit order."""

@@ -43,6 +43,25 @@ class IdempotencyConflictError(ContinuityReviewError):
     """Raised fail-closed when an idempotency key is reused with a different payload."""
 
 
+class ConcurrencyConflictError(ContinuityReviewError):
+    """Raised fail-closed when an optimistic concurrency version check fails."""
+
+    def __init__(
+        self,
+        *,
+        failure_mode_id: str,
+        expected_version: int,
+        actual_version: int,
+    ) -> None:
+        self.failure_mode_id = failure_mode_id
+        self.expected_version = expected_version
+        self.actual_version = actual_version
+        super().__init__(
+            f"Concurrency conflict for failure mode '{failure_mode_id}': "
+            f"expected version {expected_version}, actual version {actual_version}"
+        )
+
+
 class ArchitectureGapError(ContinuityReviewError):
     """Raised fail-closed when a failure mode lacks detection or recovery evidence."""
 
@@ -147,25 +166,25 @@ class FailureModeReviewRequest:
     rto_seconds: int
     actor_role: str
     idempotency_key: str
+    expected_version: int | None = None
 
     def payload_digest(self) -> str:
-        canonical = json.dumps(
-            {
-                "card_id": self.card_id,
-                "use_case_id": self.use_case_id,
-                "feature_set_id": self.feature_set_id,
-                "feature_id": self.feature_id,
-                "failure_mode_id": self.failure_mode_id,
-                "choreography_ref": self.choreography_ref,
-                "detection_ref": self.detection_ref,
-                "detection_signal": self.detection_signal,
-                "recovery_ref": self.recovery_ref,
-                "rto_seconds": self.rto_seconds,
-                "actor_role": self.actor_role,
-            },
-            sort_keys=True,
-            separators=(",", ":"),
-        )
+        body: dict[str, Any] = {
+            "card_id": self.card_id,
+            "use_case_id": self.use_case_id,
+            "feature_set_id": self.feature_set_id,
+            "feature_id": self.feature_id,
+            "failure_mode_id": self.failure_mode_id,
+            "choreography_ref": self.choreography_ref,
+            "detection_ref": self.detection_ref,
+            "detection_signal": self.detection_signal,
+            "recovery_ref": self.recovery_ref,
+            "rto_seconds": self.rto_seconds,
+            "actor_role": self.actor_role,
+        }
+        if self.expected_version is not None:
+            body["expected_version"] = self.expected_version
+        canonical = json.dumps(body, sort_keys=True, separators=(",", ":"))
         return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
@@ -185,6 +204,7 @@ class FailureModeReviewRecord:
     rto_seconds: int
     state: ReviewState
     recorded_at_utc: str
+    version: int = 1
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -200,6 +220,7 @@ class FailureModeReviewRecord:
             "rto_seconds": self.rto_seconds,
             "state": self.state.value,
             "recorded_at_utc": self.recorded_at_utc,
+            "version": self.version,
         }
 
     @classmethod
@@ -217,6 +238,7 @@ class FailureModeReviewRecord:
             rto_seconds=int(data["rto_seconds"]),
             state=ReviewState(data["state"]),
             recorded_at_utc=data["recorded_at_utc"],
+            version=int(data.get("version", 1)),
         )
 
 

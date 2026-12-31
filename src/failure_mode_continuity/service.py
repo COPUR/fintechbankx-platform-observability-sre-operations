@@ -1,6 +1,7 @@
 """Application service for idempotent failure-mode continuity reviews (FP1 & FP2)."""
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 from failure_mode_continuity.domain import (
@@ -13,6 +14,7 @@ from failure_mode_continuity.domain import (
     AuditTrailIntegrityError,
     AuditTrailQuery,
     AuditTrailSnapshot,
+    ConcurrencyConflictError,
     ContinuityAuditEntry,
     ContinuityAuditSummary,
     FailureModeReviewRecord,
@@ -84,6 +86,18 @@ class FailureModeContinuityService:
         if request.rto_seconds <= 0:
             issues.append(
                 ArchitectureGapIssue("INVALID_RTO", "rto_seconds", "rto_seconds must be positive")
+            )
+        if request.expected_version is not None and (
+            isinstance(request.expected_version, bool)
+            or not isinstance(request.expected_version, int)
+            or request.expected_version < 0
+        ):
+            issues.append(
+                ArchitectureGapIssue(
+                    "INVALID_EXPECTED_VERSION",
+                    "expected_version",
+                    "expected_version must be a non-negative integer",
+                )
             )
         if self.strict_anonymity and not is_valid_actor_role(request.actor_role):
             issues.append(
@@ -196,81 +210,113 @@ class FailureModeContinuityService:
         )
 
     def process_review(self, request: FailureModeReviewRequest) -> IdempotentReviewOutcome:
-        """FP1: Idempotently validate and atomically record a failure-mode continuity review."""
+        """FP1: Concurrency-safe, idempotent, optimistic-locked atomic continuity review."""
         digest = request.payload_digest()
-        existing = self.audit_store.get_by_idempotency_key(request.idempotency_key)
-        if existing is not None:
-            existing_digest, existing_outcome = existing
-            if existing_digest != digest:
-                raise IdempotencyConflictError(
-                    f"Idempotency key '{request.idempotency_key}' already committed with different payload"
+        with self.audit_store.lock():
+            existing = self.audit_store.get_by_idempotency_key(request.idempotency_key)
+            if existing is not None:
+                existing_digest, existing_outcome = existing
+                if existing_digest != digest:
+                    raise IdempotencyConflictError(
+                        f"Idempotency key '{request.idempotency_key}' already committed with different payload"
+                    )
+                return IdempotentReviewOutcome(
+                    record=existing_outcome.record,
+                    audit_entry=existing_outcome.audit_entry,
+                    replayed=True,
                 )
-            return IdempotentReviewOutcome(
-                record=existing_outcome.record,
-                audit_entry=existing_outcome.audit_entry,
-                replayed=True,
+
+            state = ReviewState.DRAFT
+            report = self.validate_review(request)
+            if not report.complete:
+                assert_valid_transition(state, ReviewState.REJECTED)
+                raise ArchitectureGapError(report)
+
+            actual_version = self.audit_store.current_version(request.failure_mode_id)
+            if (
+                request.expected_version is not None
+                and actual_version != request.expected_version
+            ):
+                raise ConcurrencyConflictError(
+                    failure_mode_id=request.failure_mode_id,
+                    expected_version=request.expected_version,
+                    actual_version=actual_version,
+                )
+
+            assert_valid_transition(state, ReviewState.VALIDATED)
+            state = ReviewState.VALIDATED
+            assert_valid_transition(state, ReviewState.RECORDED)
+
+            next_version = actual_version + 1
+            timestamp_utc = self.clock.now_utc_iso()
+            sequence = self.audit_store.next_sequence()
+            previous_hash = self.audit_store.head_hash()
+            entry_hash = ContinuityAuditEntry.compute_hash(
+                sequence=sequence,
+                previous_hash=previous_hash,
+                timestamp_utc=timestamp_utc,
+                card_id=request.card_id,
+                failure_mode_id=request.failure_mode_id,
+                from_state=state,
+                to_state=ReviewState.RECORDED,
+                choreography_ref=request.choreography_ref,
+                detection_ref=request.detection_ref,
+                detection_signal=request.detection_signal,
+                recovery_ref=request.recovery_ref,
+                actor_role=request.actor_role,
+                idempotency_key=request.idempotency_key,
             )
+            record = FailureModeReviewRecord(
+                card_id=request.card_id,
+                use_case_id=request.use_case_id,
+                feature_set_id=request.feature_set_id,
+                feature_id=request.feature_id,
+                failure_mode_id=request.failure_mode_id,
+                choreography_ref=request.choreography_ref,
+                detection_ref=request.detection_ref,
+                detection_signal=request.detection_signal,
+                recovery_ref=request.recovery_ref,
+                rto_seconds=request.rto_seconds,
+                state=ReviewState.RECORDED,
+                recorded_at_utc=timestamp_utc,
+                version=next_version,
+            )
+            entry = ContinuityAuditEntry(
+                sequence=sequence,
+                previous_hash=previous_hash,
+                timestamp_utc=timestamp_utc,
+                card_id=request.card_id,
+                failure_mode_id=request.failure_mode_id,
+                from_state=state,
+                to_state=ReviewState.RECORDED,
+                choreography_ref=request.choreography_ref,
+                detection_ref=request.detection_ref,
+                detection_signal=request.detection_signal,
+                recovery_ref=request.recovery_ref,
+                actor_role=request.actor_role,
+                idempotency_key=request.idempotency_key,
+                entry_hash=entry_hash,
+            )
+            self.audit_store.commit_atomic_cas(
+                request.idempotency_key,
+                digest,
+                request.expected_version,
+                record,
+                entry,
+            )
+            return IdempotentReviewOutcome(record=record, audit_entry=entry, replayed=False)
 
-        state = ReviewState.DRAFT
-        report = self.validate_review(request)
-        if not report.complete:
-            assert_valid_transition(state, ReviewState.REJECTED)
-            raise ArchitectureGapError(report)
-
-        assert_valid_transition(state, ReviewState.VALIDATED)
-        state = ReviewState.VALIDATED
-        assert_valid_transition(state, ReviewState.RECORDED)
-
-        timestamp_utc = self.clock.now_utc_iso()
-        sequence = self.audit_store.next_sequence()
-        previous_hash = self.audit_store.head_hash()
-        entry_hash = ContinuityAuditEntry.compute_hash(
-            sequence=sequence,
-            previous_hash=previous_hash,
-            timestamp_utc=timestamp_utc,
-            card_id=request.card_id,
-            failure_mode_id=request.failure_mode_id,
-            from_state=state,
-            to_state=ReviewState.RECORDED,
-            choreography_ref=request.choreography_ref,
-            detection_ref=request.detection_ref,
-            detection_signal=request.detection_signal,
-            recovery_ref=request.recovery_ref,
-            actor_role=request.actor_role,
-            idempotency_key=request.idempotency_key,
-        )
-        record = FailureModeReviewRecord(
-            card_id=request.card_id,
-            use_case_id=request.use_case_id,
-            feature_set_id=request.feature_set_id,
-            feature_id=request.feature_id,
-            failure_mode_id=request.failure_mode_id,
-            choreography_ref=request.choreography_ref,
-            detection_ref=request.detection_ref,
-            detection_signal=request.detection_signal,
-            recovery_ref=request.recovery_ref,
-            rto_seconds=request.rto_seconds,
-            state=ReviewState.RECORDED,
-            recorded_at_utc=timestamp_utc,
-        )
-        entry = ContinuityAuditEntry(
-            sequence=sequence,
-            previous_hash=previous_hash,
-            timestamp_utc=timestamp_utc,
-            card_id=request.card_id,
-            failure_mode_id=request.failure_mode_id,
-            from_state=state,
-            to_state=ReviewState.RECORDED,
-            choreography_ref=request.choreography_ref,
-            detection_ref=request.detection_ref,
-            detection_signal=request.detection_signal,
-            recovery_ref=request.recovery_ref,
-            actor_role=request.actor_role,
-            idempotency_key=request.idempotency_key,
-            entry_hash=entry_hash,
-        )
-        self.audit_store.commit_atomic(request.idempotency_key, digest, record, entry)
-        return IdempotentReviewOutcome(record=record, audit_entry=entry, replayed=False)
+    def process_reviews_concurrent(
+        self,
+        requests: list[FailureModeReviewRequest],
+        *,
+        max_workers: int = 4,
+    ) -> list[IdempotentReviewOutcome]:
+        """Process a batch of continuity reviews concurrently with bounded worker threads."""
+        if max_workers <= 0:
+            raise ValueError("max_workers must be positive")
+        with ThreadPoolExecutor(max_workers=max_workers) as pool:
+            return list(pool.map(self.process_review, requests))
 
     def verify_audit_chain(self) -> AuditChainVerification:
         """Verify monotonic sequence, previous_hash linkage, and SHA-256 entry hashes."""
@@ -413,15 +459,12 @@ class FailureModeContinuityService:
         choreography_ref: str,
         actor_role: str,
         default_rto_seconds: int = 900,
+        max_workers: int = 4,
     ) -> ContinuityAuditSummary:
-        """Audit all alert-backed failure modes in the repository idempotently."""
+        """Audit all alert-backed failure modes in the repository concurrently & idempotently."""
         candidates = self.evidence_repo.discover_failure_modes()
-        recorded = 0
-        replayed = 0
-        gaps: list[ArchitectureGapReport] = []
-
-        for item in candidates:
-            req = FailureModeReviewRequest(
+        requests = [
+            FailureModeReviewRequest(
                 card_id=card_id,
                 use_case_id=use_case_id,
                 feature_set_id=feature_set_id,
@@ -435,14 +478,27 @@ class FailureModeContinuityService:
                 actor_role=actor_role,
                 idempotency_key=f"{card_id}:continuity:{item['failure_mode_id']}",
             )
+            for item in candidates
+        ]
+        recorded = 0
+        replayed = 0
+        gaps: list[ArchitectureGapReport] = []
+
+        def _run_one(req: FailureModeReviewRequest) -> tuple[str, ArchitectureGapReport | None]:
             try:
                 outcome = self.process_review(req)
-                if outcome.replayed:
-                    replayed += 1
-                else:
-                    recorded += 1
+                return ("replayed" if outcome.replayed else "recorded", None)
             except ArchitectureGapError as exc:
-                gaps.append(exc.report)
+                return ("gap", exc.report)
+
+        with ThreadPoolExecutor(max_workers=max(1, max_workers)) as pool:
+            for status, gap_report in pool.map(_run_one, requests):
+                if status == "recorded":
+                    recorded += 1
+                elif status == "replayed":
+                    replayed += 1
+                elif gap_report is not None:
+                    gaps.append(gap_report)
 
         verification = self.verify_audit_chain()
         return ContinuityAuditSummary(
