@@ -1,6 +1,8 @@
 """Application service for FP1 (record evidence) and FP2 (report missing evidence)."""
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
+
 from observability_traceability.domain import (
     GENESIS_HASH,
     AuditChainVerification,
@@ -8,6 +10,7 @@ from observability_traceability.domain import (
     IncompleteRequirementReport,
     RepositoryAuditSummary,
     RequirementTrace,
+    TraceabilityConcurrencyError,
     TraceabilityConflictError,
     TraceabilityOutcome,
     TraceabilityRequest,
@@ -71,6 +74,18 @@ class ObservabilityTraceabilityService:
             issues.append(
                 ValidationIssue(
                     "MISSING_IDEMPOTENCY_KEY", "idempotency_key", "idempotency_key is required"
+                )
+            )
+        if request.expected_version is not None and (
+            isinstance(request.expected_version, bool)
+            or not isinstance(request.expected_version, int)
+            or request.expected_version < 0
+        ):
+            issues.append(
+                ValidationIssue(
+                    "INVALID_EXPECTED_VERSION",
+                    "expected_version",
+                    "expected_version must be a non-negative integer",
                 )
             )
 
@@ -178,78 +193,110 @@ class ObservabilityTraceabilityService:
         )
 
     def process_request(self, request: TraceabilityRequest) -> TraceabilityOutcome:
-        """FP1: Validate and atomically record an observability requirement trace + audit entry."""
+        """FP1: Concurrency-safe, optimistic-locked atomic recording of traceability + audit entry."""
         digest = request.payload_digest()
-        existing = self.audit_store.get_by_idempotency_key(request.idempotency_key)
-        if existing is not None:
-            existing_digest, existing_outcome = existing
-            if existing_digest != digest:
-                raise TraceabilityConflictError(
-                    f"Idempotency key '{request.idempotency_key}' already committed with different payload"
+        with self.audit_store.lock():
+            existing = self.audit_store.get_by_idempotency_key(request.idempotency_key)
+            if existing is not None:
+                existing_digest, existing_outcome = existing
+                if existing_digest != digest:
+                    raise TraceabilityConflictError(
+                        f"Idempotency key '{request.idempotency_key}' already committed with different payload"
+                    )
+                return TraceabilityOutcome(
+                    trace=existing_outcome.trace,
+                    audit_entry=existing_outcome.audit_entry,
+                    replayed=True,
                 )
-            return TraceabilityOutcome(
-                trace=existing_outcome.trace,
-                audit_entry=existing_outcome.audit_entry,
-                replayed=True,
+
+            state = TraceabilityState.DRAFT
+            report = self.validate_request(request)
+            if not report.complete:
+                assert_valid_transition(state, TraceabilityState.REJECTED)
+                raise TraceabilityValidationError(report)
+
+            actual_version = self.audit_store.current_version(request.requirement_id)
+            if (
+                request.expected_version is not None
+                and actual_version != request.expected_version
+            ):
+                raise TraceabilityConcurrencyError(
+                    requirement_id=request.requirement_id,
+                    expected_version=request.expected_version,
+                    actual_version=actual_version,
+                )
+
+            assert_valid_transition(state, TraceabilityState.VALIDATED)
+            state = TraceabilityState.VALIDATED
+            assert_valid_transition(state, TraceabilityState.RECORDED)
+
+            next_version = actual_version + 1
+            timestamp_utc = self.clock.now_utc_iso()
+            sequence = self.audit_store.next_sequence()
+            previous_hash = self.audit_store.head_hash()
+            entry_hash = AuditEntry.compute_hash(
+                sequence=sequence,
+                previous_hash=previous_hash,
+                timestamp_utc=timestamp_utc,
+                card_id=request.card_id,
+                requirement_id=request.requirement_id,
+                from_state=state,
+                to_state=TraceabilityState.RECORDED,
+                choreography_ref=request.choreography_ref,
+                source=request.source,
+                indicator=request.indicator,
+                actor_role=request.actor_role,
+                idempotency_key=request.idempotency_key,
             )
+            trace = RequirementTrace(
+                card_id=request.card_id,
+                use_case_id=request.use_case_id,
+                feature_set_id=request.feature_set_id,
+                feature_id=request.feature_id,
+                requirement_id=request.requirement_id,
+                choreography_ref=request.choreography_ref,
+                source=request.source,
+                indicator=request.indicator,
+                runbook_ref=request.runbook_ref,
+                state=TraceabilityState.RECORDED,
+                recorded_at_utc=timestamp_utc,
+                version=next_version,
+            )
+            entry = AuditEntry(
+                sequence=sequence,
+                previous_hash=previous_hash,
+                timestamp_utc=timestamp_utc,
+                card_id=request.card_id,
+                requirement_id=request.requirement_id,
+                from_state=state,
+                to_state=TraceabilityState.RECORDED,
+                choreography_ref=request.choreography_ref,
+                source=request.source,
+                indicator=request.indicator,
+                actor_role=request.actor_role,
+                idempotency_key=request.idempotency_key,
+                entry_hash=entry_hash,
+            )
+            self.audit_store.commit_atomic_cas(
+                request.idempotency_key,
+                digest,
+                request.expected_version,
+                trace,
+                entry,
+            )
+            return TraceabilityOutcome(trace=trace, audit_entry=entry, replayed=False)
 
-        state = TraceabilityState.DRAFT
-        report = self.validate_request(request)
-        if not report.complete:
-            assert_valid_transition(state, TraceabilityState.REJECTED)
-            raise TraceabilityValidationError(report)
-
-        assert_valid_transition(state, TraceabilityState.VALIDATED)
-        state = TraceabilityState.VALIDATED
-        assert_valid_transition(state, TraceabilityState.RECORDED)
-
-        timestamp_utc = self.clock.now_utc_iso()
-        sequence = self.audit_store.next_sequence()
-        previous_hash = self.audit_store.head_hash()
-        entry_hash = AuditEntry.compute_hash(
-            sequence=sequence,
-            previous_hash=previous_hash,
-            timestamp_utc=timestamp_utc,
-            card_id=request.card_id,
-            requirement_id=request.requirement_id,
-            from_state=state,
-            to_state=TraceabilityState.RECORDED,
-            choreography_ref=request.choreography_ref,
-            source=request.source,
-            indicator=request.indicator,
-            actor_role=request.actor_role,
-            idempotency_key=request.idempotency_key,
-        )
-        trace = RequirementTrace(
-            card_id=request.card_id,
-            use_case_id=request.use_case_id,
-            feature_set_id=request.feature_set_id,
-            feature_id=request.feature_id,
-            requirement_id=request.requirement_id,
-            choreography_ref=request.choreography_ref,
-            source=request.source,
-            indicator=request.indicator,
-            runbook_ref=request.runbook_ref,
-            state=TraceabilityState.RECORDED,
-            recorded_at_utc=timestamp_utc,
-        )
-        entry = AuditEntry(
-            sequence=sequence,
-            previous_hash=previous_hash,
-            timestamp_utc=timestamp_utc,
-            card_id=request.card_id,
-            requirement_id=request.requirement_id,
-            from_state=state,
-            to_state=TraceabilityState.RECORDED,
-            choreography_ref=request.choreography_ref,
-            source=request.source,
-            indicator=request.indicator,
-            actor_role=request.actor_role,
-            idempotency_key=request.idempotency_key,
-            entry_hash=entry_hash,
-        )
-        self.audit_store.commit_atomic(request.idempotency_key, digest, trace, entry)
-        return TraceabilityOutcome(trace=trace, audit_entry=entry, replayed=False)
+    def process_requests_concurrent(
+        self,
+        requests: list[TraceabilityRequest],
+        *,
+        max_workers: int = 4,
+    ) -> list[TraceabilityOutcome]:
+        """Process a batch of traceability requests concurrently with bounded worker threads."""
+        if max_workers <= 0:
+            raise ValueError("max_workers must be positive")
+        with ThreadPoolExecutor(max_workers=max_workers) as pool:
+            return list(pool.map(self.process_request, requests))
 
     def verify_audit_chain(self) -> AuditChainVerification:
         """Verify monotonic sequence, previous_hash linkage, and SHA-256 integrity."""
@@ -289,14 +336,12 @@ class ObservabilityTraceabilityService:
         feature_id: str,
         choreography_ref: str,
         actor_role: str,
+        max_workers: int = 4,
     ) -> RepositoryAuditSummary:
-        """Audit all discovered repository observability requirements and record valid traces."""
+        """Audit all discovered repository observability requirements concurrently & idempotently."""
         candidates = self.evidence_repo.discover_requirements()
-        recorded = 0
-        incomplete: list[IncompleteRequirementReport] = []
-
-        for idx, item in enumerate(candidates, start=1):
-            req = TraceabilityRequest(
+        requests = [
+            TraceabilityRequest(
                 card_id=card_id,
                 use_case_id=use_case_id,
                 feature_set_id=feature_set_id,
@@ -309,11 +354,24 @@ class ObservabilityTraceabilityService:
                 actor_role=actor_role,
                 idempotency_key=f"{card_id}:audit:{idx}:{item['requirement_id']}",
             )
+            for idx, item in enumerate(candidates, start=1)
+        ]
+        recorded = 0
+        incomplete: list[IncompleteRequirementReport] = []
+
+        def _run_one(req: TraceabilityRequest) -> tuple[bool, IncompleteRequirementReport | None]:
             try:
                 self.process_request(req)
-                recorded += 1
+                return (True, None)
             except TraceabilityValidationError as exc:
-                incomplete.append(exc.report)
+                return (False, exc.report)
+
+        with ThreadPoolExecutor(max_workers=max(1, max_workers)) as pool:
+            for ok, report in pool.map(_run_one, requests):
+                if ok:
+                    recorded += 1
+                elif report is not None:
+                    incomplete.append(report)
 
         verification = self.verify_audit_chain()
         return RepositoryAuditSummary(

@@ -1,4 +1,4 @@
-"""Platform observability requirements traceability and audit trail domain."""
+"""Platform observability requirements traceability, audit trail, and concurrency domain."""
 from observability_traceability.adapters import (
     InMemoryAuditStore,
     JsonlAuditStore,
@@ -14,6 +14,7 @@ from observability_traceability.domain import (
     InvalidStateTransitionError,
     RepositoryAuditSummary,
     RequirementTrace,
+    TraceabilityConcurrencyError,
     TraceabilityConflictError,
     TraceabilityError,
     TraceabilityOutcome,
@@ -41,6 +42,7 @@ __all__ = [
     "RequirementTrace",
     "SystemClock",
     "TraceabilityConfig",
+    "TraceabilityConcurrencyError",
     "TraceabilityConflictError",
     "TraceabilityError",
     "TraceabilityOutcome",

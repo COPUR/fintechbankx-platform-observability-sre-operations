@@ -1,17 +1,22 @@
 """Concrete adapters for repository evidence, atomic audit storage, and UTC clock."""
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import pathlib
 import re
 import tempfile
+import threading
+from contextlib import contextmanager
 from datetime import datetime, timezone
+from typing import Iterator
 
 from observability_traceability.domain import (
     GENESIS_HASH,
     AuditEntry,
     RequirementTrace,
+    TraceabilityConcurrencyError,
     TraceabilityOutcome,
     is_safe_repo_relative_path,
 )
@@ -236,23 +241,42 @@ class RepoEvidenceAdapter:
 
 
 class InMemoryAuditStore:
-    """In-memory atomic audit store for deterministic unit and acceptance execution."""
+    """Thread-safe in-memory atomic audit store with CAS version guards."""
 
     def __init__(self) -> None:
+        self._rlock = threading.RLock()
         self._traces: list[RequirementTrace] = []
         self._entries: list[AuditEntry] = []
+        self._latest_by_requirement: dict[str, RequirementTrace] = {}
         self._idempotency: dict[str, tuple[str, TraceabilityOutcome]] = {}
+
+    @contextmanager
+    def lock(self) -> Iterator[None]:
+        with self._rlock:
+            yield
 
     def get_by_idempotency_key(
         self, idempotency_key: str
     ) -> tuple[str, TraceabilityOutcome] | None:
-        return self._idempotency.get(idempotency_key)
+        with self._rlock:
+            return self._idempotency.get(idempotency_key)
+
+    def current_version(self, requirement_id: str) -> int:
+        with self._rlock:
+            latest = self._latest_by_requirement.get(requirement_id)
+            return latest.version if latest is not None else 0
+
+    def get_latest_trace(self, requirement_id: str) -> RequirementTrace | None:
+        with self._rlock:
+            return self._latest_by_requirement.get(requirement_id)
 
     def head_hash(self) -> str:
-        return self._entries[-1].entry_hash if self._entries else GENESIS_HASH
+        with self._rlock:
+            return self._entries[-1].entry_hash if self._entries else GENESIS_HASH
 
     def next_sequence(self) -> int:
-        return len(self._entries) + 1
+        with self._rlock:
+            return len(self._entries) + 1
 
     def commit_atomic(
         self,
@@ -261,84 +285,129 @@ class InMemoryAuditStore:
         trace: RequirementTrace,
         entry: AuditEntry,
     ) -> None:
-        if entry.sequence != self.next_sequence() or entry.previous_hash != self.head_hash():
-            raise RuntimeError("Audit chain concurrency or sequence invariant violated")
-        outcome = TraceabilityOutcome(trace=trace, audit_entry=entry, replayed=False)
-        self._traces.append(trace)
-        self._entries.append(entry)
-        self._idempotency[idempotency_key] = (payload_digest, outcome)
+        self.commit_atomic_cas(idempotency_key, payload_digest, None, trace, entry)
+
+    def commit_atomic_cas(
+        self,
+        idempotency_key: str,
+        payload_digest: str,
+        expected_version: int | None,
+        trace: RequirementTrace,
+        entry: AuditEntry,
+    ) -> None:
+        with self._rlock:
+            if expected_version is not None:
+                actual_version = self.current_version(trace.requirement_id)
+                if actual_version != expected_version:
+                    raise TraceabilityConcurrencyError(
+                        requirement_id=trace.requirement_id,
+                        expected_version=expected_version,
+                        actual_version=actual_version,
+                    )
+            if entry.sequence != self.next_sequence() or entry.previous_hash != self.head_hash():
+                raise RuntimeError("Audit chain concurrency or sequence invariant violated")
+            outcome = TraceabilityOutcome(trace=trace, audit_entry=entry, replayed=False)
+            self._traces.append(trace)
+            self._entries.append(entry)
+            self._latest_by_requirement[trace.requirement_id] = trace
+            self._idempotency[idempotency_key] = (payload_digest, outcome)
 
     def list_traces(self) -> list[RequirementTrace]:
-        return list(self._traces)
+        with self._rlock:
+            return list(self._traces)
 
     def list_audit_entries(self) -> list[AuditEntry]:
-        return list(self._entries)
+        with self._rlock:
+            return list(self._entries)
 
 
 class JsonlAuditStore(InMemoryAuditStore):
-    """Append-safe JSONL audit store using atomic temp-file replacement."""
+    """Concurrency-safe JSONL audit store using RLock + flock + atomic temp-file replacement."""
 
     def __init__(self, file_path: pathlib.Path) -> None:
         super().__init__()
         self._file_path = file_path
+        self._lock_path = file_path.with_name(file_path.name + ".lock")
         if self._file_path.is_file():
             self._reload()
 
     def _reload(self) -> None:
-        self._traces.clear()
-        self._entries.clear()
-        self._idempotency.clear()
-        for raw in self._file_path.read_text(encoding="utf-8").splitlines():
-            line = raw.strip()
-            if not line:
-                continue
-            record = json.loads(line)
-            trace = RequirementTrace.from_dict(record["trace"])
-            entry = AuditEntry.from_dict(record["entry"])
-            outcome = TraceabilityOutcome(trace=trace, audit_entry=entry, replayed=False)
-            self._traces.append(trace)
-            self._entries.append(entry)
-            self._idempotency[entry.idempotency_key] = (record["payload_digest"], outcome)
+        with self._rlock:
+            self._traces.clear()
+            self._entries.clear()
+            self._latest_by_requirement.clear()
+            self._idempotency.clear()
+            for raw in self._file_path.read_text(encoding="utf-8").splitlines():
+                line = raw.strip()
+                if not line:
+                    continue
+                record = json.loads(line)
+                trace = RequirementTrace.from_dict(record["trace"])
+                entry = AuditEntry.from_dict(record["entry"])
+                outcome = TraceabilityOutcome(trace=trace, audit_entry=entry, replayed=False)
+                self._traces.append(trace)
+                self._entries.append(entry)
+                self._latest_by_requirement[trace.requirement_id] = trace
+                self._idempotency[entry.idempotency_key] = (record["payload_digest"], outcome)
 
-    def commit_atomic(
+    def commit_atomic_cas(
         self,
         idempotency_key: str,
         payload_digest: str,
+        expected_version: int | None,
         trace: RequirementTrace,
         entry: AuditEntry,
     ) -> None:
-        if entry.sequence != self.next_sequence() or entry.previous_hash != self.head_hash():
-            raise RuntimeError("Audit chain concurrency or sequence invariant violated")
+        with self._rlock:
+            if expected_version is not None:
+                actual_version = self.current_version(trace.requirement_id)
+                if actual_version != expected_version:
+                    raise TraceabilityConcurrencyError(
+                        requirement_id=trace.requirement_id,
+                        expected_version=expected_version,
+                        actual_version=actual_version,
+                    )
+            if entry.sequence != self.next_sequence() or entry.previous_hash != self.head_hash():
+                raise RuntimeError("Audit chain concurrency or sequence invariant violated")
 
-        self._file_path.parent.mkdir(parents=True, exist_ok=True)
-        existing_lines: list[str] = []
-        if self._file_path.is_file():
-            existing_lines = [
-                ln for ln in self._file_path.read_text(encoding="utf-8").splitlines() if ln.strip()
-            ]
-        new_line = json.dumps(
-            {
-                "payload_digest": payload_digest,
-                "trace": trace.to_dict(),
-                "entry": entry.to_dict(),
-            },
-            sort_keys=True,
-            separators=(",", ":"),
-        )
-        all_content = "\n".join(existing_lines + [new_line]) + "\n"
+            self._file_path.parent.mkdir(parents=True, exist_ok=True)
+            with open(self._lock_path, "a+", encoding="utf-8") as lock_handle:
+                fcntl.flock(lock_handle.fileno(), fcntl.LOCK_EX)
+                try:
+                    existing_lines: list[str] = []
+                    if self._file_path.is_file():
+                        existing_lines = [
+                            ln
+                            for ln in self._file_path.read_text(encoding="utf-8").splitlines()
+                            if ln.strip()
+                        ]
+                    new_line = json.dumps(
+                        {
+                            "payload_digest": payload_digest,
+                            "trace": trace.to_dict(),
+                            "entry": entry.to_dict(),
+                        },
+                        sort_keys=True,
+                        separators=(",", ":"),
+                    )
+                    all_content = "\n".join(existing_lines + [new_line]) + "\n"
 
-        fd, tmp_name = tempfile.mkstemp(
-            dir=str(self._file_path.parent), prefix=".audit-", suffix=".tmp"
-        )
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as handle:
-                handle.write(all_content)
-                handle.flush()
-                os.fsync(handle.fileno())
-            os.replace(tmp_name, self._file_path)
-        except Exception:
-            if os.path.exists(tmp_name):
-                os.unlink(tmp_name)
-            raise
+                    fd, tmp_name = tempfile.mkstemp(
+                        dir=str(self._file_path.parent), prefix=".audit-", suffix=".tmp"
+                    )
+                    try:
+                        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                            handle.write(all_content)
+                            handle.flush()
+                            os.fsync(handle.fileno())
+                        os.replace(tmp_name, self._file_path)
+                    except Exception:
+                        if os.path.exists(tmp_name):
+                            os.unlink(tmp_name)
+                        raise
+                finally:
+                    fcntl.flock(lock_handle.fileno(), fcntl.LOCK_UN)
 
-        super().commit_atomic(idempotency_key, payload_digest, trace, entry)
+            super().commit_atomic_cas(
+                idempotency_key, payload_digest, expected_version, trace, entry
+            )

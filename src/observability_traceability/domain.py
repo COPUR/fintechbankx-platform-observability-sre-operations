@@ -42,6 +42,25 @@ class TraceabilityConflictError(TraceabilityError):
     """Raised when an idempotency key is reused with a conflicting payload."""
 
 
+class TraceabilityConcurrencyError(TraceabilityError):
+    """Raised fail-closed when an optimistic concurrency version check fails."""
+
+    def __init__(
+        self,
+        *,
+        requirement_id: str,
+        expected_version: int,
+        actual_version: int,
+    ) -> None:
+        self.requirement_id = requirement_id
+        self.expected_version = expected_version
+        self.actual_version = actual_version
+        super().__init__(
+            f"Concurrency conflict for requirement '{requirement_id}': "
+            f"expected version {expected_version}, actual version {actual_version}"
+        )
+
+
 class TraceabilityValidationError(TraceabilityError):
     """Raised fail-closed when a traceability request is incomplete or out-of-policy."""
 
@@ -134,24 +153,24 @@ class TraceabilityRequest:
     runbook_ref: str | None
     actor_role: str
     idempotency_key: str
+    expected_version: int | None = None
 
     def payload_digest(self) -> str:
-        canonical = json.dumps(
-            {
-                "card_id": self.card_id,
-                "use_case_id": self.use_case_id,
-                "feature_set_id": self.feature_set_id,
-                "feature_id": self.feature_id,
-                "requirement_id": self.requirement_id,
-                "choreography_ref": self.choreography_ref,
-                "source": self.source,
-                "indicator": self.indicator,
-                "runbook_ref": self.runbook_ref,
-                "actor_role": self.actor_role,
-            },
-            sort_keys=True,
-            separators=(",", ":"),
-        )
+        body: dict[str, Any] = {
+            "card_id": self.card_id,
+            "use_case_id": self.use_case_id,
+            "feature_set_id": self.feature_set_id,
+            "feature_id": self.feature_id,
+            "requirement_id": self.requirement_id,
+            "choreography_ref": self.choreography_ref,
+            "source": self.source,
+            "indicator": self.indicator,
+            "runbook_ref": self.runbook_ref,
+            "actor_role": self.actor_role,
+        }
+        if self.expected_version is not None:
+            body["expected_version"] = self.expected_version
+        canonical = json.dumps(body, sort_keys=True, separators=(",", ":"))
         return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
@@ -170,6 +189,7 @@ class RequirementTrace:
     runbook_ref: str | None
     state: TraceabilityState
     recorded_at_utc: str
+    version: int = 1
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -184,6 +204,7 @@ class RequirementTrace:
             "runbook_ref": self.runbook_ref,
             "state": self.state.value,
             "recorded_at_utc": self.recorded_at_utc,
+            "version": self.version,
         }
 
     @classmethod
@@ -200,6 +221,7 @@ class RequirementTrace:
             runbook_ref=data.get("runbook_ref"),
             state=TraceabilityState(data["state"]),
             recorded_at_utc=data["recorded_at_utc"],
+            version=int(data.get("version", 1)),
         )
 
 
