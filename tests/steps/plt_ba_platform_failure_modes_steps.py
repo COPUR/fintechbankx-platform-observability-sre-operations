@@ -1,9 +1,10 @@
-"""Executable Gherkin step definitions for PLT-769 / PLT-776 failure mode & continuity reviews."""
+"""Executable Gherkin step definitions for PLT-769 / PLT-776 / PLT-801 failure mode & continuity reviews."""
 from __future__ import annotations
 
 import pathlib
 import re
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -214,6 +215,94 @@ def step_then_tampered_audit_trail_rejected(ctx: ScenarioContext) -> None:
     raise AssertionError("Expected AuditTrailIntegrityError for tampered audit trail export")
 
 
+def step_then_concurrent_continuity_updates_serialize(
+    ctx: ScenarioContext, card_id: str
+) -> None:
+    rt = _load_runtime()
+    concurrent_requests = [
+        rt["FailureModeReviewRequest"](
+            card_id=card_id,
+            use_case_id="UC-BA-01",
+            feature_set_id="BA-FS-01",
+            feature_id="BA-F01",
+            failure_mode_id="FM-OUTBOX-STALL-001",
+            choreography_ref=ctx.choreography_ref,
+            detection_ref="prometheus/rules/kafka-outbox.rules.yml",
+            detection_signal="OutboxRelayStalled",
+            recovery_ref="docs/runbooks/OutboxRelayStalled.md",
+            rto_seconds=600,
+            actor_role="owner",
+            idempotency_key="fm-conc-v2",
+            expected_version=1,
+        ),
+        rt["FailureModeReviewRequest"](
+            card_id=card_id,
+            use_case_id="UC-BA-01",
+            feature_set_id="BA-FS-01",
+            feature_id="BA-F01",
+            failure_mode_id="FM-HEALTH-DOWN-002",
+            choreography_ref=ctx.choreography_ref,
+            detection_ref="prometheus/rules/service-health.rules.yml",
+            detection_signal="ServiceAllInstancesDown",
+            recovery_ref="docs/runbooks/ServiceAllInstancesDown.md",
+            rto_seconds=300,
+            actor_role="owner",
+            idempotency_key="fm-conc-002",
+            expected_version=0,
+        ),
+    ]
+    outcomes = ctx.service.process_reviews_concurrent(concurrent_requests, max_workers=2)
+    if len(outcomes) != 2:
+        raise AssertionError(f"Expected 2 concurrent outcomes, got {len(outcomes)}")
+    if ctx.store.current_version("FM-OUTBOX-STALL-001") != 2:
+        raise AssertionError("Expected optimistic version bump to 2 for FM-OUTBOX-STALL-001")
+    verification = ctx.service.verify_audit_trail()
+    if not verification.valid or verification.entry_count != 3:
+        raise AssertionError(f"Audit trail invalid after concurrent updates: {verification}")
+
+
+def step_then_stale_concurrent_continuity_rejected(ctx: ScenarioContext) -> None:
+    from failure_mode_continuity.domain import ConcurrencyConflictError
+
+    rt = _load_runtime()
+    competing = [
+        rt["FailureModeReviewRequest"](
+            card_id=ctx.request.card_id,
+            use_case_id="UC-BA-01",
+            feature_set_id="BA-FS-01",
+            feature_id="BA-F01",
+            failure_mode_id="FM-HEALTH-DOWN-001",
+            choreography_ref="docs/README.md",
+            detection_ref="prometheus/rules/service-health.rules.yml",
+            detection_signal="ServiceAllInstancesDown",
+            recovery_ref="docs/runbooks/ServiceAllInstancesDown.md",
+            rto_seconds=250 + idx * 10,
+            actor_role="owner",
+            idempotency_key=f"fm-race-{idx}",
+            expected_version=1,
+        )
+        for idx in range(2)
+    ]
+
+    def _run(req: Any) -> str:
+        try:
+            ctx.service.process_review(req)
+            return "ok"
+        except ConcurrencyConflictError:
+            return "conflict"
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(_run, competing))
+    if results.count("ok") != 1 or results.count("conflict") != 1:
+        raise AssertionError(
+            f"Expected 1 winner and 1 ConcurrencyConflictError, got {results}"
+        )
+    if ctx.store.current_version("FM-HEALTH-DOWN-001") != 2:
+        raise AssertionError("Expected version 2 after single concurrent winner")
+    if not ctx.service.verify_audit_trail().valid:
+        raise AssertionError("Audit trail corrupted after concurrent conflict")
+
+
 STEP_PATTERNS: list[tuple[re.Pattern[str], Any]] = [
     (
         re.compile(r'^the PLT-BA service domain follows choreography reference "([^"]+)"$'),
@@ -232,6 +321,12 @@ STEP_PATTERNS: list[tuple[re.Pattern[str], Any]] = [
         step_then_audit_trail_export_verifies,
     ),
     (
+        re.compile(
+            r'^concurrent continuity updates for "([^"]+)" serialize safely with optimistic version control and an intact audit hash chain$'
+        ),
+        step_then_concurrent_continuity_updates_serialize,
+    ),
+    (
         re.compile(r'^a malformed or out-of-policy request for "([^"]+)"$'),
         step_given_malformed_request,
     ),
@@ -246,6 +341,12 @@ STEP_PATTERNS: list[tuple[re.Pattern[str], Any]] = [
     (
         re.compile(r"^any tampering with the audit trail export is rejected fail-closed$"),
         step_then_tampered_audit_trail_rejected,
+    ),
+    (
+        re.compile(
+            r"^a stale-version concurrent continuity update is rejected fail-closed with zero state corruption$"
+        ),
+        step_then_stale_concurrent_continuity_rejected,
     ),
 ]
 
